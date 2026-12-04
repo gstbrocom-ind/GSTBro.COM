@@ -27,7 +27,7 @@ export function PublicLayout({ children, meta, jsonLd }: PublicLayoutProps) {
 
   return (
     <>
-      <SeoHead meta={meta} faviconUrl={settings?.faviconUrl || '/favicon.svg'} />
+      <SeoHead meta={meta} />
       <JsonLd data={schemas} />
       {settings?.announcementBarEnabled && settings?.announcementBarText && (
         <aside

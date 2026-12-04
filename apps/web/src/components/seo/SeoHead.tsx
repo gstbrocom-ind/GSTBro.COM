@@ -7,7 +7,6 @@ import { LOCALE, API_URL } from "../../seo/meta.config";
 
 interface SeoHeadProps {
   meta: SeoMeta;
-  faviconUrl?: string;
 }
 
 interface SeoOverride {
@@ -21,7 +20,7 @@ interface SeoOverride {
   robots?: string | null;
 }
 
-export function SeoHead({ meta, faviconUrl }: SeoHeadProps) {
+export function SeoHead({ meta }: SeoHeadProps) {
   const location = useLocation();
   const [override, setOverride] = useState<SeoOverride | null>(null);
 
@@ -58,28 +57,6 @@ export function SeoHead({ meta, faviconUrl }: SeoHeadProps) {
     };
   }, [fetchSeo]);
 
-  useEffect(() => {
-    if (!faviconUrl) return;
-
-    // Update ALL favicon and icon link elements across the document head
-    const links = document.querySelectorAll<HTMLLinkElement>("link[rel~='icon'], link[rel='shortcut icon']");
-    if (links.length > 0) {
-      links.forEach((l) => {
-        l.href = faviconUrl;
-        if (faviconUrl.endsWith('.svg')) {
-          l.type = 'image/svg+xml';
-        } else {
-          l.removeAttribute('type');
-        }
-      });
-    }
-
-    const appleFavicon = document.getElementById('dynamic-apple-touch-icon') as HTMLLinkElement | null;
-    if (appleFavicon) {
-      appleFavicon.href = faviconUrl;
-    }
-  }, [faviconUrl]);
-
   const title = override?.meta_title || meta.title;
   const description = override?.meta_description || meta.description;
   const keywords = override?.meta_keywords || meta.keywords;
@@ -111,9 +88,6 @@ export function SeoHead({ meta, faviconUrl }: SeoHeadProps) {
       {ogImage && <meta name="twitter:image" content={ogImage} />}
 
       <meta name="apple-mobile-web-app-title" content="GSTBro" />
-      {faviconUrl && <link rel="icon" href={faviconUrl} />}
-      {faviconUrl && <link rel="shortcut icon" href={faviconUrl} />}
-      {faviconUrl && <link rel="apple-touch-icon" href={faviconUrl} />}
     </Helmet>
   );
 }
