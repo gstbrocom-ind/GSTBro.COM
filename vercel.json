@@ -55,7 +55,7 @@
       "destination": "https://gstbro-api.onrender.com/api/:path*"
     },
     {
-      "source": "/(.*)",
+      "source": "/((?!assets/|brand/|api/).*)",
       "destination": "/index.html"
     }
   ]
