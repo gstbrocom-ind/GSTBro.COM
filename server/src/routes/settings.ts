@@ -475,19 +475,28 @@ export async function settingsRoutes(app: FastifyInstance) {
       const decodedPath = decodeURIComponent(path);
       safePathSchema.parse(decodedPath);
 
-      const body = z
+      const rawBody = z
         .object({
           meta_title: z.string().trim().max(200, 'Title exceeds 200 characters').optional(),
           meta_description: z.string().trim().max(500, 'Description exceeds 500 characters').optional(),
-          meta_keywords: z.string().trim().max(300, 'Keywords exceed 300 characters').optional(),
-          og_title: z.string().trim().max(200, 'OG title exceeds 200 characters').optional(),
-          og_description: z.string().trim().max(500, 'OG description exceeds 500 characters').optional(),
-          og_image_url: z.string().trim().url('Invalid image URL').max(1000).optional().or(z.literal('')),
-          canonical_url: z.string().trim().url('Invalid canonical URL').max(1000).optional().or(z.literal('')),
+          meta_keywords: z.string().trim().max(500, 'Keywords exceed 500 characters').nullable().optional(),
+          og_title: z.string().trim().max(200, 'OG title exceeds 200 characters').nullable().optional(),
+          og_description: z.string().trim().max(500, 'OG description exceeds 500 characters').nullable().optional(),
+          og_image_url: z.string().trim().url('Invalid image URL').max(1000).nullable().optional().or(z.literal('')),
+          canonical_url: z.string().trim().url('Invalid canonical URL').max(1000).nullable().optional().or(z.literal('')),
           robots: z.string().trim().max(100, 'Robots exceeds 100 characters').optional(),
         })
         .strict()
         .parse(request.body);
+
+      const body = {
+        ...rawBody,
+        meta_keywords: rawBody.meta_keywords === '' ? null : rawBody.meta_keywords,
+        og_title: rawBody.og_title === '' ? null : rawBody.og_title,
+        og_description: rawBody.og_description === '' ? null : rawBody.og_description,
+        og_image_url: rawBody.og_image_url === '' ? null : rawBody.og_image_url,
+        canonical_url: rawBody.canonical_url === '' ? null : rawBody.canonical_url,
+      };
 
       const seo = await updateSeoForPath(decodedPath, body, request.user.id);
       return { seo };

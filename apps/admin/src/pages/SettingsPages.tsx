@@ -217,18 +217,30 @@ type SeoRecord = {
   route_path: string;
   meta_title: string;
   meta_description: string;
-  meta_keywords?: string;
-  og_title?: string;
-  og_description?: string;
-  og_image_url?: string;
+  meta_keywords?: string | null;
+  og_title?: string | null;
+  og_description?: string | null;
+  og_image_url?: string | null;
+  canonical_url?: string | null;
   robots?: string;
 };
 
+function parseKeywords(raw?: string | null): string[] {
+  if (!raw) return [];
+  return raw
+    .split(',')
+    .map((w) => w.trim())
+    .filter(Boolean);
+}
+
 export function SeoSettingsPage() {
   const [pages, setPages] = useState<SeoRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [selected, setSelected] = useState<string>('/');
   const [filterCategory, setFilterCategory] = useState<'all' | 'core' | 'gst' | 'license'>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [keywordInput, setKeywordInput] = useState('');
   const [form, setForm] = useState<SeoRecord>({
     route_path: '/',
     meta_title: '',
@@ -237,6 +249,7 @@ export function SeoSettingsPage() {
     og_title: '',
     og_description: '',
     og_image_url: '',
+    canonical_url: '',
     robots: 'index, follow',
   });
   const [saved, setSaved] = useState(false);
@@ -244,28 +257,39 @@ export function SeoSettingsPage() {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    api<{ pages: SeoRecord[] }>('/api/admin/seo').then((d) => {
-      setPages(d.pages || []);
-      const home = d.pages?.find((p) => p.route_path === '/');
-      if (home) {
-        setSelected(home.route_path);
-        setForm({
-          route_path: home.route_path,
-          meta_title: home.meta_title ?? '',
-          meta_description: home.meta_description ?? '',
-          meta_keywords: home.meta_keywords ?? '',
-          og_title: home.og_title ?? '',
-          og_description: home.og_description ?? '',
-          og_image_url: home.og_image_url ?? '',
-          robots: home.robots ?? 'index, follow',
-        });
-      }
-    }).catch(() => {});
+    setLoading(true);
+    setErrorMsg(null);
+    api<{ pages: SeoRecord[] }>('/api/admin/seo')
+      .then((d) => {
+        const list = d.pages || [];
+        setPages(list);
+        const home = list.find((p) => p.route_path === '/') || list[0];
+        if (home) {
+          setSelected(home.route_path);
+          setForm({
+            route_path: home.route_path,
+            meta_title: home.meta_title ?? '',
+            meta_description: home.meta_description ?? '',
+            meta_keywords: home.meta_keywords ?? '',
+            og_title: home.og_title ?? '',
+            og_description: home.og_description ?? '',
+            og_image_url: home.og_image_url ?? '',
+            canonical_url: home.canonical_url ?? '',
+            robots: home.robots ?? 'index, follow',
+          });
+        }
+      })
+      .catch((err: any) => {
+        setErrorMsg(err?.message || 'Failed to load SEO routes');
+      })
+      .finally(() => setLoading(false));
   }, []);
 
   const selectPage = (path: string) => {
     const page = pages.find((p) => p.route_path === path);
     setSelected(path);
+    setKeywordInput('');
+    setErrorMsg(null);
     setForm({
       route_path: path,
       meta_title: page?.meta_title ?? '',
@@ -274,34 +298,102 @@ export function SeoSettingsPage() {
       og_title: page?.og_title ?? '',
       og_description: page?.og_description ?? '',
       og_image_url: page?.og_image_url ?? '',
+      canonical_url: page?.canonical_url ?? '',
       robots: page?.robots ?? 'index, follow',
     });
     setSaved(false);
     setApplied(false);
   };
 
+  const keywordsList = useMemo(() => parseKeywords(form.meta_keywords), [form.meta_keywords]);
+
+  const addKeyword = (rawValue: string) => {
+    const additions = rawValue
+      .split(',')
+      .map((w) => w.trim())
+      .filter(Boolean);
+    if (additions.length === 0) return;
+
+    const current = parseKeywords(form.meta_keywords);
+    const existingLower = new Set(current.map((k) => k.toLowerCase()));
+    const merged = [...current];
+    for (const item of additions) {
+      if (!existingLower.has(item.toLowerCase())) {
+        existingLower.add(item.toLowerCase());
+        merged.push(item);
+      }
+    }
+    const joined = merged.join(', ');
+    if (joined.length > 500) {
+      setErrorMsg('Target keywords exceed the 500-character limit.');
+      return;
+    }
+    setErrorMsg(null);
+    setForm((curr) => ({ ...curr, meta_keywords: joined }));
+    setKeywordInput('');
+  };
+
+  const removeKeyword = (indexToRemove: number) => {
+    const next = keywordsList.filter((_, idx) => idx !== indexToRemove);
+    setForm((curr) => ({ ...curr, meta_keywords: next.join(', ') }));
+    setErrorMsg(null);
+  };
+
+  const handleKeywordKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter' || e.key === ',') {
+      e.preventDefault();
+      if (keywordInput.trim()) {
+        addKeyword(keywordInput);
+      }
+    } else if (e.key === 'Backspace' && keywordInput === '' && keywordsList.length > 0) {
+      e.preventDefault();
+      removeKeyword(keywordsList.length - 1);
+    }
+  };
+
   const handleSave = async (isApply = false) => {
     if (!selected) return;
     setSaving(true);
+    setErrorMsg(null);
+
+    // Commit any pending keyword text before saving
+    let finalKeywords = form.meta_keywords ?? '';
+    if (keywordInput.trim()) {
+      const current = parseKeywords(finalKeywords);
+      const existingLower = new Set(current.map((k) => k.toLowerCase()));
+      for (const item of keywordInput.split(',').map((w) => w.trim()).filter(Boolean)) {
+        if (!existingLower.has(item.toLowerCase())) {
+          existingLower.add(item.toLowerCase());
+          current.push(item);
+        }
+      }
+      finalKeywords = current.join(', ');
+      setForm((curr) => ({ ...curr, meta_keywords: finalKeywords }));
+      setKeywordInput('');
+    }
+
     try {
       const payload = {
-        meta_title: form.meta_title,
-        meta_description: form.meta_description,
-        meta_keywords: form.meta_keywords || undefined,
-        og_title: form.og_title || undefined,
-        og_description: form.og_description || undefined,
-        og_image_url: form.og_image_url || undefined,
+        meta_title: form.meta_title.trim(),
+        meta_description: form.meta_description.trim(),
+        meta_keywords: finalKeywords.trim() || null,
+        og_title: form.og_title?.trim() || null,
+        og_description: form.og_description?.trim() || null,
+        og_image_url: form.og_image_url?.trim() || null,
+        canonical_url: form.canonical_url?.trim() || null,
         robots: form.robots || 'index, follow',
       };
 
-      await api(`/api/admin/seo/${encodeURIComponent(selected)}`, {
+      const res = await api<{ seo: SeoRecord }>(`/api/admin/seo/${encodeURIComponent(selected)}`, {
         method: 'PUT',
         body: JSON.stringify(payload),
       });
 
+      const updatedRecord = res?.seo ?? { route_path: selected, ...payload };
+
       // Update local state in pages list
       setPages((curr) =>
-        curr.map((p) => (p.route_path === selected ? { ...p, ...payload } : p))
+        curr.map((p) => (p.route_path === selected ? { ...p, ...updatedRecord } : p))
       );
 
       if (isApply) {
@@ -312,7 +404,7 @@ export function SeoSettingsPage() {
         setTimeout(() => setSaved(false), 3000);
       }
     } catch (err: any) {
-      alert(err.message || 'Failed to update SEO tags');
+      setErrorMsg(err?.message || 'Failed to update SEO tags');
     } finally {
       setSaving(false);
     }
@@ -377,6 +469,19 @@ export function SeoSettingsPage() {
           </button>
         </div>
       </div>
+
+      {errorMsg && (
+        <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center justify-between">
+          <span className="font-medium">{errorMsg}</span>
+          <button
+            type="button"
+            onClick={() => setErrorMsg(null)}
+            className="text-rose-600 hover:text-rose-900 font-bold text-xs ml-4"
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       {applied && (
         <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center justify-between animate-fadeIn">
@@ -444,7 +549,12 @@ export function SeoSettingsPage() {
           </div>
 
           <div className="max-h-[560px] overflow-y-auto space-y-1 pr-1">
-            {filteredRoutes.map((p) => {
+            {loading ? (
+              <div className="py-8 text-center text-xs text-slate-400">Loading SEO routes...</div>
+            ) : filteredRoutes.length === 0 ? (
+              <div className="py-8 text-center text-xs text-slate-400">No matching routes found.</div>
+            ) : (
+              filteredRoutes.map((p) => {
               const isSelected = selected === p.route_path;
               return (
                 <button
@@ -462,7 +572,8 @@ export function SeoSettingsPage() {
                   </span>
                 </button>
               );
-            })}
+              })
+            )}
           </div>
         </div>
 
@@ -544,17 +655,64 @@ export function SeoSettingsPage() {
                   />
                 </div>
 
-                {/* Keywords & Robots */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {/* SEO Keywords (Chip Input) & Robots */}
+                <div className="space-y-4">
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">Target Keywords (Comma Separated)</label>
-                    <input
-                      placeholder="gst filing, gstr-1, gst returns, fssai license"
-                      value={form.meta_keywords}
-                      onChange={(e) => setForm({ ...form, meta_keywords: e.target.value })}
-                      className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                    />
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="block text-xs font-bold text-slate-700">
+                        SEO Target Keywords
+                      </label>
+                      <span className="text-[11px] font-mono text-slate-400">
+                        {keywordsList.length} {keywordsList.length === 1 ? 'word' : 'words'} • {(form.meta_keywords || '').length}/500 chars
+                      </span>
+                    </div>
+
+                    {/* Keyword Chips Displayed Above Input */}
+                    {keywordsList.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 mb-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200/80">
+                        {keywordsList.map((kw, idx) => (
+                          <span
+                            key={`${kw}-${idx}`}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 text-blue-800 border border-blue-200 text-xs font-semibold shadow-2xs"
+                          >
+                            <span>{kw}</span>
+                            <button
+                              type="button"
+                              onClick={() => removeKeyword(idx)}
+                              aria-label={`Remove keyword ${kw}`}
+                              className="text-blue-500 hover:text-blue-900 hover:bg-blue-100 rounded-full w-4 h-4 inline-flex items-center justify-center text-[11px] leading-none transition cursor-pointer"
+                            >
+                              ×
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Keyword Input + Add Button */}
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        placeholder="Type an SEO word or phrase and press Enter..."
+                        value={keywordInput}
+                        onChange={(e) => setKeywordInput(e.target.value)}
+                        onKeyDown={handleKeywordKeyDown}
+                        className="flex-1 px-3.5 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => addKeyword(keywordInput)}
+                        disabled={!keywordInput.trim()}
+                        className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold transition shrink-0"
+                      >
+                        + Add Word
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-slate-400 mt-1">
+                      Press <kbd className="px-1 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono text-[10px]">Enter</kbd> or <kbd className="px-1 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono text-[10px]">,</kbd> to add each SEO word above, then click Save or Apply to Live Webpage.
+                    </p>
                   </div>
+
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">Search Engine Robots Directive</label>
                     <select
@@ -570,13 +728,13 @@ export function SeoSettingsPage() {
                   </div>
                 </div>
 
-                {/* OpenGraph Overrides */}
+                {/* OpenGraph & Canonical Overrides */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">Social Card Title (OG:Title Override)</label>
                     <input
                       placeholder="Leave blank to use Meta Title"
-                      value={form.og_title}
+                      value={form.og_title ?? ''}
                       onChange={(e) => setForm({ ...form, og_title: e.target.value })}
                       className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
                     />
@@ -585,8 +743,26 @@ export function SeoSettingsPage() {
                     <label className="block text-xs font-bold text-slate-700 mb-1">Social Card Image URL (OG:Image)</label>
                     <input
                       placeholder="https://... (1200x630 banner)"
-                      value={form.og_image_url}
+                      value={form.og_image_url ?? ''}
                       onChange={(e) => setForm({ ...form, og_image_url: e.target.value })}
+                      className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/20 font-mono text-[11px]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Social Card Description (OG:Description)</label>
+                    <input
+                      placeholder="Leave blank to use Meta Description"
+                      value={form.og_description ?? ''}
+                      onChange={(e) => setForm({ ...form, og_description: e.target.value })}
+                      className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Canonical URL Override</label>
+                    <input
+                      placeholder={`https://gstbro.com${selected}`}
+                      value={form.canonical_url ?? ''}
+                      onChange={(e) => setForm({ ...form, canonical_url: e.target.value })}
                       className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/20 font-mono text-[11px]"
                     />
                   </div>
