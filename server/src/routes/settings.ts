@@ -166,7 +166,10 @@ export async function settingsRoutes(app: FastifyInstance) {
   app.get('/api/settings/seo', async (request, reply) => {
     applyNoCacheHeaders(reply);
     const { path } = z
-      .object({ path: safePathSchema })
+      .object({
+        path: safePathSchema,
+        _t: z.string().max(32).optional(),
+      })
       .strict()
       .parse(request.query);
     const seo = await getSeoForPath(path);
