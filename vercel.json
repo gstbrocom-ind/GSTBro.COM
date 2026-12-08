@@ -5,14 +5,14 @@
   "trailingSlash": false,
   "redirects": [
     {
-      "source": "/:path*",
+      "source": "/(.*)",
       "has": [
         {
           "type": "host",
           "value": "www.gstbro.com"
         }
       ],
-      "destination": "https://gstbro.com/:path*",
+      "destination": "https://gstbro.com/$1",
       "statusCode": 301
     }
   ],
