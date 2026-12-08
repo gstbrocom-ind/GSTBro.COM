@@ -1297,16 +1297,22 @@ export function SiteSettingsPage() {
             <input
               placeholder="https://www.google.com/maps/embed?pb=..."
               value={settings.map_embed_url}
-              onChange={(e) => setSettings({ ...settings, map_embed_url: e.target.value })}
+              onChange={(e) => {
+                const val = e.target.value;
+                const srcMatch = val.match(/src=["']([^"']+)["']/i);
+                const cleanUrl = (srcMatch ? srcMatch[1] : val).split('"')[0].trim();
+                setSettings({ ...settings, map_embed_url: cleanUrl });
+              }}
               className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/20 mb-2 font-mono text-xs"
             />
-            {settings.map_embed_url && (
-              <div className="w-full h-32 rounded-xl overflow-hidden border border-slate-200 mt-2 bg-slate-50">
+            {settings.map_embed_url && /^https:\/\/(www\.)?google\.com\/maps\/embed/i.test(settings.map_embed_url) && (
+              <div className="w-full h-44 rounded-xl overflow-hidden border border-slate-200 mt-2 bg-slate-50">
                 <iframe
                   title="Admin Map Preview"
                   src={settings.map_embed_url}
                   className="w-full h-full border-0"
                   loading="lazy"
+                  referrerPolicy="no-referrer-when-downgrade"
                 />
               </div>
             )}

@@ -510,6 +510,41 @@ export function ContactPage() {
                   </div>
                 </div>
               </div>
+
+              {/* Office Location Map Iframe */}
+              <div className={`rounded-3xl border p-5 sm:p-6 shadow-xs space-y-3 transition-all ${
+                isLight ? 'bg-white border-slate-200' : 'bg-slate-900/90 border-slate-800 text-white'
+              }`}>
+                <div className="flex items-center justify-between">
+                  <h4 className={`text-sm font-bold uppercase tracking-wider ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                    Corporate Office Map
+                  </h4>
+                  <a
+                    href={settings?.googleMapsUrl || 'https://maps.app.goo.gl/MYt3A1sexYqBWmRq9'}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-xs font-bold text-blue-500 hover:text-blue-400 transition-colors"
+                  >
+                    Directions &rarr;
+                  </a>
+                </div>
+                <div className="w-full h-56 rounded-2xl overflow-hidden border border-slate-200/80 dark:border-slate-800 bg-slate-950">
+                  <iframe
+                    title="GSTBro Contact Office Map"
+                    src={
+                      (
+                        settings?.mapEmbedUrl ||
+                        'https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d242.7767754239692!2d78.74511490606444!3d13.198398540559271!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x3bad7eaa422555ff%3A0xe0973a28f5397f55!2sPalamaner%2C%20Andhra%20Pradesh%20517408!5e0!3m2!1sen!2sin!4v1795283495474!5m2!1sen!2sin'
+                      )
+                        .split('"')[0]
+                        .trim()
+                    }
+                    className="w-full h-full border-0"
+                    loading="lazy"
+                    referrerPolicy="no-referrer-when-downgrade"
+                  />
+                </div>
+              </div>
             </div>
           </div>
         </div>
