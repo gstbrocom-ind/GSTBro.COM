@@ -161,8 +161,8 @@ export const resourcesMeta = base(
 );
 
 export const hsnSacMeta = base(
-  'HSN & SAC Code Search — Prevailing GST Rates India (Nov 2026)',
-  'Search Indian HSN codes for goods and SAC codes for services with prevailing 2026 GST 2.0 rates (0%, 3%, 5%, 18%, 40%), CGST/SGST/IGST splits, and CA classification notes.',
+  'HSN & SAC Code Search — GST Rates India (2026)',
+  'Search Indian HSN codes for goods and SAC codes for services with 2026 GST rates (0%, 3%, 5%, 18%, 40%), CGST/SGST/IGST splits, and CA classification notes.',
   '/hsn-sac-search',
   'hsn code search, sac code finder, gst rate finder india, gst rates 2026, hsn gst rate list, sac code gst rate'
 );

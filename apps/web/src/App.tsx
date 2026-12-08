@@ -26,7 +26,7 @@ import { ContactPage, PricingPage, ResourcesPage, HowItWorksPage, PrivacyPage, T
 import { HsnSacSearchPage } from './pages/public/HsnSacSearchPage';
 import { PortalLoadingSkeleton } from './components/PortalLoadingSkeleton';
 import { ProtectedRoute } from './components/ProtectedRoute';
-import { SettingsProvider, useSettings } from './context/SettingsContext';
+import { SettingsProvider } from './context/SettingsContext';
 import { ContentProvider } from './context/ContentContext';
 import { AuthProvider } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
@@ -54,7 +54,6 @@ const SignupPage = lazy(() => import('./pages/auth/AuthPages').then((m) => ({ de
 const ForgotPasswordPage = lazy(() => import('./pages/auth/AuthPages').then((m) => ({ default: m.ForgotPasswordPage })));
 
 function AppShell() {
-  const settings = useSettings();
   const location = useLocation();
   const prevPathRef = useRef(location.pathname);
 
@@ -71,9 +70,6 @@ function AppShell() {
     try {
       const urlParams = new URLSearchParams(window.location.search);
       if (urlParams.has('intro') || urlParams.has('preview')) return true;
-      const ua = navigator.userAgent.toLowerCase();
-      const isBot = /googlebot|bingbot|yandex|duckduckbot|slurp|baiduspider|lighthouse|headlesschrome|bytespider/i.test(ua);
-      if (isBot) return false;
       const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       if (prefersReduced) return false;
       return !sessionStorage.getItem('gstbro_intro_seen');
@@ -82,8 +78,6 @@ function AppShell() {
     }
   });
 
-  const deferLoading = settings?.brandIntro?.deferLoading ?? false;
-  const isPendingIntro = introActive && deferLoading;
   const [callbackModalOpen, setCallbackModalOpen] = useState(false);
   const [strategyModalOpen, setStrategyModalOpen] = useState(false);
   const isAnyModalOpen = callbackModalOpen || strategyModalOpen;
@@ -97,13 +91,11 @@ function AppShell() {
       <div
         id="main-app-container"
         className={
-          isPendingIntro
-            ? 'opacity-0 pointer-events-none select-none max-h-screen overflow-hidden'
-            : isAnyModalOpen
+          isAnyModalOpen
             ? 'transition-all duration-300 filter blur-md pointer-events-none select-none opacity-90'
             : 'transition-opacity duration-500 ease-out opacity-100'
         }
-        aria-hidden={isPendingIntro || isAnyModalOpen}
+        aria-hidden={isAnyModalOpen}
       >
         <Suspense fallback={<PortalLoadingSkeleton />}>
           <Routes>

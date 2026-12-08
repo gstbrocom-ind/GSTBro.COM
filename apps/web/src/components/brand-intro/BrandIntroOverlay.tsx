@@ -27,9 +27,6 @@ export function BrandIntroOverlay({
       const urlParams = new URLSearchParams(window.location.search);
       if (urlParams.has('intro') || urlParams.has('preview')) return true;
 
-      const ua = navigator.userAgent.toLowerCase();
-      const isBot = /googlebot|bingbot|yandex|duckduckbot|slurp|baiduspider|lighthouse|headlesschrome|bytespider/i.test(ua);
-      if (isBot) return false;
       const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       if (prefersReduced) return false;
       return !sessionStorage.getItem('gstbro_intro_seen');

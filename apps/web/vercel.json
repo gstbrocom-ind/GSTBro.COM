@@ -1,5 +1,18 @@
 {
   "trailingSlash": false,
+  "redirects": [
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "www.gstbro.com"
+        }
+      ],
+      "destination": "https://gstbro.com/:path*",
+      "statusCode": 301
+    }
+  ],
   "headers": [
     {
       "source": "/api/(.*)",
@@ -20,7 +33,7 @@
       ]
     },
     {
-      "source": "/(dashboard|client|team|firm|admin|super-admin|privacy/requests)(/.*)?",
+      "source": "/(dashboard|client|team|firm|admin|super-admin|privacy/requests|invoices|tools/invoice-generator)(/.*)?",
       "headers": [
         { "key": "X-Robots-Tag", "value": "noindex, nofollow, noarchive" },
         { "key": "Cache-Control", "value": "no-store, no-cache, must-revalidate, proxy-revalidate" }
