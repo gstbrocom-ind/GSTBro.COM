@@ -165,6 +165,8 @@ export default async function middleware(request: Request): Promise<Response | u
     }
     const headers = new Headers(originRes.headers);
     headers.delete('content-length');
+    headers.delete('content-encoding');
+    headers.delete('etag');
 
     return new Response(updatedHtml, {
       status: originRes.status,
