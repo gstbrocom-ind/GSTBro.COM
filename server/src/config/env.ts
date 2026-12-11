@@ -17,6 +17,8 @@ const envSchema = z.object({
   CLOUDINARY_API_SECRET: z.string().trim().optional(),
   GOOGLE_SERVICE_ACCOUNT_JSON: z.string().trim().optional(),
   GOOGLE_DRIVE_ROOT_FOLDER_ID: z.string().trim().optional(),
+  GOOGLE_OAUTH_CLIENT_ID: z.string().trim().optional(),
+  GOOGLE_OAUTH_CLIENT_SECRET: z.string().trim().optional(),
   SITE_URL: z.string().trim().url().default('https://gstbro.com'),
   CORS_ORIGINS: z.string().trim().default('http://localhost:5173,http://localhost:5174'),
   TWOFACTOR_API_KEY: z.string().trim().optional(),

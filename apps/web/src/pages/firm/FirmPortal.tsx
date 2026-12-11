@@ -354,10 +354,45 @@ export function FirmPortal() {
   const [dueDates, setDueDates] = useState<DueDateItem[]>([]);
   const [dscTokens, setDscTokens] = useState<DscToken[]>([]);
   const [recurringRules, setRecurringRules] = useState<RecurringRule[]>([]);
-  const [driveConfig, setDriveConfig] = useState<{ is_connected: boolean; root_folder_name?: string; root_folder_id?: string }>({
+  const [driveConfig, setDriveConfig] = useState<{
+    is_connected: boolean;
+    auth_type?: 'OAUTH' | 'SERVICE_ACCOUNT';
+    root_folder_name?: string;
+    root_folder_id?: string;
+    updated_at?: string;
+  }>({
     is_connected: false,
   });
+  const [platformServiceAccountEmail, setPlatformServiceAccountEmail] = useState<string | null>(null);
+  const [driveOauthConfigured, setDriveOauthConfigured] = useState(false);
+  const [driveAuthMode, setDriveAuthMode] = useState<'SERVICE_ACCOUNT' | 'OAUTH'>('SERVICE_ACCOUNT');
+  const [driveForm, setDriveForm] = useState({
+    rootFolderId: '',
+    rootFolderName: '',
+    refreshToken: '',
+    serviceAccountJson: '',
+    useCustomServiceAccount: false,
+  });
+  const [driveBusy, setDriveBusy] = useState(false);
+  const [driveFeedback, setDriveFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [newRoutingRule, setNewRoutingRule] = useState({
+    category: 'SALES' as 'SALES' | 'PURCHASES' | 'BANK' | 'FILED_RETURNS' | 'NOTICES' | 'CLIENT_DOCS' | 'CUSTOM',
+    ruleName: '',
+    targetPathTemplate: '{Client_Name}/{Category}/{Year}_{Month}',
+  });
+  const [routingBusy, setRoutingBusy] = useState(false);
   const [routingRules, setRoutingRules] = useState<any[]>([]);
+  const [modalError, setModalError] = useState<string | null>(null);
+  const [createdCredentials, setCreatedCredentials] = useState<{
+    title: string;
+    roleLabel: string;
+    name: string;
+    email: string;
+    password: string;
+    phone?: string | null;
+  } | null>(null);
+  const [auditLogs, setAuditLogs] = useState<any[]>([]);
+  const [showAuditModal, setShowAuditModal] = useState(false);
 
   // In-Website Chat state (WhatsApp replacement)
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -467,6 +502,7 @@ export function FirmPortal() {
     gstin: '',
     state: 'Maharashtra',
     assigned_staff_id: '',
+    password: '',
   });
 
   // Invite staff form state
@@ -552,7 +588,11 @@ export function FirmPortal() {
         apiFetch<{ dueDates: DueDateItem[] }>('/api/firm/due-dates'),
         apiFetch<{ tokens: DscToken[] }>('/api/firm/dsc-tokens'),
         apiFetch<{ rules: RecurringRule[] }>('/api/firm/tasks/recurring-rules'),
-        apiFetch<{ driveConfig: any }>('/api/firm/drive').catch(() => ({ driveConfig: { is_connected: false } })),
+        apiFetch<{
+          driveConfig: any;
+          platformServiceAccountEmail?: string | null;
+          oauthConfigured?: boolean;
+        }>('/api/firm/drive').catch(() => ({ driveConfig: { is_connected: false } })),
         apiFetch<{ rules: any[] }>('/api/firm/routing-rules').catch(() => ({ rules: [] })),
         apiFetch<{ permissions: any }>('/api/firm/permissions').catch(() => ({ permissions: {} })),
         apiFetch<{ milestones: ClientMilestone[] }>('/api/firm/milestones').catch(() => ({ milestones: [] })),
@@ -589,6 +629,19 @@ export function FirmPortal() {
       setDscTokens(dscRes.tokens || []);
       setRecurringRules(rulesRes.rules || []);
       setDriveConfig(driveRes.driveConfig || { is_connected: false });
+      if ('platformServiceAccountEmail' in driveRes) {
+        setPlatformServiceAccountEmail(driveRes.platformServiceAccountEmail || null);
+      }
+      if ('oauthConfigured' in driveRes) {
+        setDriveOauthConfigured(Boolean(driveRes.oauthConfigured));
+      }
+      if (driveRes.driveConfig?.root_folder_id) {
+        setDriveForm((curr) => ({
+          ...curr,
+          rootFolderId: driveRes.driveConfig.root_folder_id || '',
+          rootFolderName: driveRes.driveConfig.root_folder_name || '',
+        }));
+      }
       setRoutingRules(routingRes.rules || []);
       setMilestones(milestonesRes.milestones || []);
       setPersonalTodos(todosRes.todos || []);
@@ -1088,25 +1141,41 @@ export function FirmPortal() {
     }
   };
 
+  const generateStrongPassword = (prefix = 'GstBro') => {
+    const rand = Math.random().toString(36).slice(2, 7).toUpperCase();
+    return `${prefix}@${rand}9`;
+  };
+
   // Client actions
   const handleCreateClient = async (e: React.FormEvent) => {
     e.preventDefault();
+    setModalError(null);
     try {
-      const res = await apiFetch<{ success: boolean; client: FirmClient }>('/api/firm/clients', {
+      const res = await apiFetch<{
+        success: boolean;
+        client: FirmClient;
+        temporaryPassword?: string;
+        alreadyExisted?: boolean;
+      }>('/api/firm/clients', {
         method: 'POST',
         body: JSON.stringify({
-          name: newClientForm.name,
-          business_name: newClientForm.business_name || newClientForm.name,
-          email: newClientForm.email,
-          phone: newClientForm.phone || undefined,
-          gstin: newClientForm.gstin || undefined,
+          name: newClientForm.name.trim(),
+          business_name: (newClientForm.business_name || newClientForm.name).trim(),
+          email: newClientForm.email.trim().toLowerCase(),
+          phone: newClientForm.phone.trim() || undefined,
+          gstin: newClientForm.gstin.trim() || undefined,
           state: newClientForm.state,
           assigned_staff_id: newClientForm.assigned_staff_id || null,
+          password: newClientForm.password.trim() || undefined,
         }),
       });
       if (res.success && res.client) {
-        setClients((prev) => [...prev, res.client]);
+        setClients((prev) => {
+          const exists = prev.some((c) => c.id === res.client.id);
+          return exists ? prev.map((c) => (c.id === res.client.id ? res.client : c)) : [...prev, res.client];
+        });
         setShowNewClientModal(false);
+        const createdPhone = newClientForm.phone.trim() || null;
         setNewClientForm({
           name: '',
           business_name: '',
@@ -1115,11 +1184,22 @@ export function FirmPortal() {
           gstin: '',
           state: 'Maharashtra',
           assigned_staff_id: '',
+          password: '',
         });
+        if (res.temporaryPassword) {
+          setCreatedCredentials({
+            title: res.alreadyExisted ? 'Client Login Updated' : 'Client Login Created',
+            roleLabel: 'Client Portal',
+            name: res.client.business_name || res.client.name,
+            email: res.client.email,
+            password: res.temporaryPassword,
+            phone: createdPhone,
+          });
+        }
         showNotification('Client onboarded successfully under your firm!');
       }
     } catch (err: any) {
-      alert(err.message || 'Failed to onboard client');
+      setModalError(err.message || 'Failed to onboard client');
     }
   };
 
@@ -1167,8 +1247,9 @@ export function FirmPortal() {
   // Partner & Staff actions
   const handleInvitePartner = async (e: React.FormEvent) => {
     e.preventDefault();
+    setModalError(null);
     try {
-      const res = await apiFetch<{ success: boolean; member: TeamMember }>('/api/firm/team/invite', {
+      const res = await apiFetch<{ success: boolean; member: TeamMember; temporaryPassword?: string }>('/api/firm/team/invite', {
         method: 'POST',
         body: JSON.stringify({
           name: invitePartnerForm.name.trim(),
@@ -1176,7 +1257,7 @@ export function FirmPortal() {
           phone: invitePartnerForm.phone.trim() || undefined,
           firm_role: 'FIRM_PARTNER',
           team_group: 'Executive Partners',
-          password: invitePartnerForm.password.trim() || 'Partner@123456',
+          password: invitePartnerForm.password.trim() || undefined,
           icai_membership_no: invitePartnerForm.icai_membership_no.trim() || undefined,
           icai_membership_type: invitePartnerForm.icai_membership_type,
           cop_number: invitePartnerForm.cop_number.trim() || undefined,
@@ -1186,6 +1267,7 @@ export function FirmPortal() {
       if (res.success && res.member) {
         setTeam((prev) => [...prev, { ...res.member, assignedClientsCount: 0 }]);
         setShowInvitePartnerModal(false);
+        const partnerPhone = invitePartnerForm.phone.trim() || null;
         setInvitePartnerForm({
           name: '',
           email: '',
@@ -1196,23 +1278,42 @@ export function FirmPortal() {
           partner_designation: 'Partner — Indirect Tax & GST',
           password: '',
         });
+        if (res.temporaryPassword) {
+          setCreatedCredentials({
+            title: 'CA Partner Login Created',
+            roleLabel: 'CA Partner (Co-Owner)',
+            name: res.member.name,
+            email: res.member.email,
+            password: res.temporaryPassword,
+            phone: partnerPhone,
+          });
+        }
         showNotification('CA Partner invited with full co-ownership & statutory signing authority!');
       }
     } catch (err: any) {
-      alert(err.message || 'Failed to invite CA Partner');
+      setModalError(err.message || 'Failed to invite CA Partner');
     }
   };
 
   const handleInviteStaff = async (e: React.FormEvent) => {
     e.preventDefault();
+    setModalError(null);
     try {
-      const res = await apiFetch<{ success: boolean; member: TeamMember }>('/api/firm/team/invite', {
+      const res = await apiFetch<{ success: boolean; member: TeamMember; temporaryPassword?: string }>('/api/firm/team/invite', {
         method: 'POST',
-        body: JSON.stringify(inviteStaffForm),
+        body: JSON.stringify({
+          name: inviteStaffForm.name.trim(),
+          email: inviteStaffForm.email.trim().toLowerCase(),
+          phone: inviteStaffForm.phone.trim() || undefined,
+          firm_role: inviteStaffForm.firm_role,
+          team_group: inviteStaffForm.team_group || 'General',
+          password: inviteStaffForm.password.trim() || undefined,
+        }),
       });
       if (res.success && res.member) {
         setTeam((prev) => [...prev, { ...res.member, assignedClientsCount: 0 }]);
         setShowInviteStaffModal(false);
+        const staffPhone = inviteStaffForm.phone.trim() || null;
         setInviteStaffForm({
           name: '',
           email: '',
@@ -1221,10 +1322,162 @@ export function FirmPortal() {
           team_group: 'General',
           password: '',
         });
+        if (res.temporaryPassword) {
+          setCreatedCredentials({
+            title: 'Team Member Login Created',
+            roleLabel: res.member.firm_role === 'FIRM_MANAGER' ? 'Practice Manager' : 'Article Clerk / Staff',
+            name: res.member.name,
+            email: res.member.email,
+            password: res.temporaryPassword,
+            phone: staffPhone,
+          });
+        }
         showNotification('Article Clerk / Team member added to your firm!');
       }
     } catch (err: any) {
-      alert(err.message || 'Failed to add team member');
+      setModalError(err.message || 'Failed to add team member');
+    }
+  };
+
+  const handleResetUserPassword = async (userId: string, name: string, roleLabel: string, phone?: string | null) => {
+    if (!confirm(`Generate a new temporary login password for ${name}? They will be prompted to change it on next login.`)) return;
+    try {
+      const res = await apiFetch<{ success: boolean; user: { email: string; name: string }; temporaryPassword: string }>(
+        `/api/firm/users/${userId}/reset-password`,
+        { method: 'POST', body: JSON.stringify({}) }
+      );
+      if (res.success) {
+        setCreatedCredentials({
+          title: 'Login Password Reset',
+          roleLabel,
+          name: res.user.name,
+          email: res.user.email,
+          password: res.temporaryPassword,
+          phone,
+        });
+        showNotification(`New temporary password generated for ${name}.`);
+      }
+    } catch (err: any) {
+      alert(err.message || 'Failed to reset password');
+    }
+  };
+
+  const handleConnectDrive = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setDriveBusy(true);
+    setDriveFeedback(null);
+    try {
+      const res = await apiFetch<{ success: boolean; driveConfig: any }>('/api/firm/drive', {
+        method: 'POST',
+        body: JSON.stringify({
+          authType: driveAuthMode,
+          rootFolderId: driveForm.rootFolderId.trim(),
+          rootFolderName: driveForm.rootFolderName.trim() || undefined,
+          refreshToken: driveAuthMode === 'OAUTH' ? driveForm.refreshToken.trim() || undefined : undefined,
+          serviceAccountJson:
+            driveAuthMode === 'SERVICE_ACCOUNT' && driveForm.useCustomServiceAccount
+              ? driveForm.serviceAccountJson.trim() || undefined
+              : undefined,
+        }),
+      });
+      if (res.success && res.driveConfig) {
+        setDriveConfig(res.driveConfig);
+        setDriveFeedback({ type: 'success', text: `Verified & linked Google Drive folder "${res.driveConfig.root_folder_name}".` });
+        showNotification('Google Drive linked and verified successfully!');
+      }
+    } catch (err: any) {
+      setDriveFeedback({ type: 'error', text: err.message || 'Failed to link Google Drive' });
+    } finally {
+      setDriveBusy(false);
+    }
+  };
+
+  const handleTestDrive = async () => {
+    setDriveBusy(true);
+    setDriveFeedback(null);
+    try {
+      const res = await apiFetch<{ success: boolean; folderName: string; folderId: string }>('/api/firm/drive/test', {
+        method: 'POST',
+      });
+      setDriveFeedback({ type: 'success', text: `Connection healthy! Verified read/write access to "${res.folderName}" (${res.folderId}).` });
+    } catch (err: any) {
+      setDriveFeedback({ type: 'error', text: err.message || 'Google Drive connection test failed' });
+    } finally {
+      setDriveBusy(false);
+    }
+  };
+
+  const handleDisconnectDrive = async () => {
+    if (!confirm('Disconnect Google Drive from this CA Firm? Existing files in your Drive will remain untouched.')) return;
+    setDriveBusy(true);
+    setDriveFeedback(null);
+    try {
+      await apiFetch('/api/firm/drive', { method: 'DELETE' });
+      setDriveConfig({ is_connected: false });
+      setDriveFeedback({ type: 'success', text: 'Google Drive disconnected.' });
+    } catch (err: any) {
+      setDriveFeedback({ type: 'error', text: err.message || 'Failed to disconnect Google Drive' });
+    } finally {
+      setDriveBusy(false);
+    }
+  };
+
+  const handleStartDriveOAuth = async () => {
+    setDriveBusy(true);
+    setDriveFeedback(null);
+    try {
+      const res = await apiFetch<{ url: string }>('/api/firm/drive/oauth/url');
+      if (res.url) window.location.href = res.url;
+    } catch (err: any) {
+      setDriveFeedback({ type: 'error', text: err.message || 'Google OAuth not available' });
+      setDriveBusy(false);
+    }
+  };
+
+  const handleCreateRoutingRule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRoutingBusy(true);
+    try {
+      const res = await apiFetch<{ success: boolean; rule: any }>('/api/firm/routing-rules', {
+        method: 'POST',
+        body: JSON.stringify({
+          category: newRoutingRule.category,
+          ruleName: newRoutingRule.ruleName.trim() || `${newRoutingRule.category} Auto-Route`,
+          targetPathTemplate: newRoutingRule.targetPathTemplate.trim(),
+        }),
+      });
+      if (res.success && res.rule) {
+        setRoutingRules((prev) => [res.rule, ...prev]);
+        setNewRoutingRule({
+          category: 'SALES',
+          ruleName: '',
+          targetPathTemplate: '{Client_Name}/{Category}/{Year}_{Month}',
+        });
+        showNotification('Document routing rule created!');
+      }
+    } catch (err: any) {
+      setDriveFeedback({ type: 'error', text: err.message || 'Failed to create routing rule' });
+    } finally {
+      setRoutingBusy(false);
+    }
+  };
+
+  const handleDeleteRoutingRule = async (id: string) => {
+    try {
+      await apiFetch(`/api/firm/routing-rules/${id}`, { method: 'DELETE' });
+      setRoutingRules((prev) => prev.filter((r) => r.id !== id));
+    } catch (err: any) {
+      setDriveFeedback({ type: 'error', text: err.message || 'Failed to delete routing rule' });
+    }
+  };
+
+  const loadAuditLogs = async () => {
+    try {
+      const res = await apiFetch<{ logs: any[] }>('/api/firm/audit/access-logs');
+      setAuditLogs(res.logs || []);
+      setShowAuditModal(true);
+    } catch (err: any) {
+      alert(err.message || 'Failed to load access logs');
     }
   };
 
@@ -1858,12 +2111,79 @@ export function FirmPortal() {
                   </button>
                   <button
                     onClick={handleTriggerMonthlyRecurring}
-                    className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1.5 w-full sm:w-auto sm:ml-auto"
+                    className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1.5"
                   >
                     <span>⚡ Auto-Generate Monthly Tasks</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={loadAuditLogs}
+                    className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-500/30 font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1.5 w-full sm:w-auto sm:ml-auto"
+                  >
+                    <span>🛡️ Client Access Audit Logs</span>
+                  </button>
                 </>
               )}
+            </div>
+
+            {/* Practice Health & Return Filing Matrix Summary */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="p-4 sm:p-5 rounded-2xl bg-slate-950 border border-slate-800 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-bold text-xs uppercase tracking-wider text-slate-300">Monthly Filing Pipeline Health</h3>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('pipeline')}
+                    className="text-[11px] font-bold text-blue-400 hover:text-blue-300 cursor-pointer"
+                  >
+                    Open Board &rarr;
+                  </button>
+                </div>
+                <div className="grid grid-cols-4 gap-2 text-center">
+                  {[
+                    { key: 'DATA_COLLECTION', label: 'Data Pending', color: 'text-amber-300 bg-amber-500/10 border-amber-500/20' },
+                    { key: 'RECON_IN_PROGRESS', label: '2B Recon', color: 'text-blue-300 bg-blue-500/10 border-blue-500/20' },
+                    { key: 'CA_REVIEW', label: 'CA Review', color: 'text-purple-300 bg-purple-500/10 border-purple-500/20' },
+                    { key: 'FILED', label: 'Filed (ARN)', color: 'text-emerald-300 bg-emerald-500/10 border-emerald-500/20' },
+                  ].map((st) => {
+                    const count = clients.filter((c) => (c.filing_stage || 'DATA_COLLECTION') === st.key).length;
+                    return (
+                      <div key={st.key} className={`p-2.5 rounded-xl border ${st.color}`}>
+                        <div className="text-lg font-black">{count}</div>
+                        <div className="text-[10px] font-semibold leading-tight mt-0.5">{st.label}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="p-4 sm:p-5 rounded-2xl bg-slate-950 border border-slate-800 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-bold text-xs uppercase tracking-wider text-slate-300">Practice Bottlenecks &amp; Workload</h3>
+                  <span className="text-[11px] text-slate-400">{team.length} Team Members</span>
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300">
+                    <div className="text-lg font-black">
+                      {tasks.filter((t) => t.status !== 'COMPLETED' && t.due_date && new Date(t.due_date) < new Date()).length}
+                    </div>
+                    <div className="text-[10px] font-semibold mt-0.5">Overdue Tasks</div>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300">
+                    <div className="text-lg font-black">
+                      {dscTokens.filter((d) => {
+                        const diff = (new Date(d.expiry_date).getTime() - Date.now()) / 86400000;
+                        return diff <= 15;
+                      }).length}
+                    </div>
+                    <div className="text-[10px] font-semibold mt-0.5">DSC Expiring (15d)</div>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800 text-slate-200">
+                    <div className="text-lg font-black">{clients.filter((c) => !c.assigned_staff_id).length}</div>
+                    <div className="text-[10px] font-semibold text-slate-400 mt-0.5">Unassigned Clients</div>
+                  </div>
+                </div>
+              </div>
             </div>
 
             {/* Two-Column Grid: Active Tasks + Upcoming Due Dates */}
@@ -2497,15 +2817,33 @@ export function FirmPortal() {
                             <span>Chat</span>
                           </button>
                           {!isStaff && (
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteClient(client.id, client.business_name || client.name)}
-                              className="px-2 py-1 bg-rose-950/60 hover:bg-rose-900 text-rose-300 rounded-lg text-[11px] font-bold border border-rose-800/60 flex items-center gap-1 cursor-pointer transition shadow-xs"
-                              title="Delete Client from Firm"
-                            >
-                              <span>🗑️</span>
-                              <span>Delete</span>
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleResetUserPassword(
+                                    client.id,
+                                    client.business_name || client.name,
+                                    'Client Portal',
+                                    client.phone
+                                  )
+                                }
+                                className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-emerald-300 rounded-lg text-[11px] font-bold border border-slate-700 flex items-center gap-1 cursor-pointer transition shadow-xs"
+                                title="Reset Client Login Password"
+                              >
+                                <span>🔑</span>
+                                <span>Reset Login</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteClient(client.id, client.business_name || client.name)}
+                                className="px-2 py-1 bg-rose-950/60 hover:bg-rose-900 text-rose-300 rounded-lg text-[11px] font-bold border border-rose-800/60 flex items-center gap-1 cursor-pointer transition shadow-xs"
+                                title="Delete Client from Firm"
+                              >
+                                <span>🗑️</span>
+                                <span>Delete</span>
+                              </button>
+                            </>
                           )}
                         </div>
                       </td>
@@ -3331,19 +3669,27 @@ export function FirmPortal() {
                   <span>🔄 1-Click Handover</span>
                 </button>
                 {!isStaff && (
-                  <button
-                    onClick={() => setShowInvitePartnerModal(true)}
-                    className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-black text-xs shadow-md shadow-amber-500/20 flex items-center justify-center gap-1.5 cursor-pointer transition transform hover:scale-[1.02] active:scale-[0.98] flex-1 sm:flex-none"
-                  >
-                    <span>⭐ + Add CA Partner</span>
-                  </button>
+                  <>
+                    <button
+                      onClick={() => {
+                        setModalError(null);
+                        setShowInvitePartnerModal(true);
+                      }}
+                      className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-black text-xs shadow-md shadow-amber-500/20 flex items-center justify-center gap-1.5 cursor-pointer transition transform hover:scale-[1.02] active:scale-[0.98] flex-1 sm:flex-none"
+                    >
+                      <span>⭐ + Add CA Partner</span>
+                    </button>
+                    <button
+                      onClick={() => {
+                        setModalError(null);
+                        setShowInviteStaffModal(true);
+                      }}
+                      className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow cursor-pointer transition flex items-center justify-center flex-1 sm:flex-none"
+                    >
+                      + Invite Staff
+                    </button>
+                  </>
                 )}
-                <button
-                  onClick={() => setShowInviteStaffModal(true)}
-                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow cursor-pointer transition flex items-center justify-center flex-1 sm:flex-none"
-                >
-                  + Invite Staff
-                </button>
               </div>
             </div>
 
@@ -3424,18 +3770,36 @@ export function FirmPortal() {
 
                     <div className="pt-3 border-t border-slate-800 flex items-center justify-between">
                       <span className="text-xs text-slate-400">Assigned Clients:</span>
-                      <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-2">
                         <span className="font-black text-sm text-white">{member.assignedClientsCount} Clients</span>
                         {!isStaff && !isMemberOwner && member.id !== user?.id && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteTeamMember(member.id, member.name)}
-                            className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-rose-300 bg-rose-950/60 hover:bg-rose-900 border border-rose-800/60 transition flex items-center gap-1 cursor-pointer shadow-xs"
-                            title={isMemberPartner ? 'Remove Partner from Firm' : 'Remove Team Member from Firm'}
-                          >
-                            <span>🗑️</span>
-                            <span>Remove</span>
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleResetUserPassword(
+                                  member.id,
+                                  member.name,
+                                  isMemberPartner ? 'CA Partner' : 'Team Member / Article',
+                                  member.phone
+                                )
+                              }
+                              className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-emerald-300 bg-slate-800 hover:bg-slate-700 border border-slate-700 transition flex items-center gap-1 cursor-pointer shadow-xs"
+                              title="Reset Login Password"
+                            >
+                              <span>🔑</span>
+                              <span>Reset</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteTeamMember(member.id, member.name)}
+                              className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-rose-300 bg-rose-950/60 hover:bg-rose-900 border border-rose-800/60 transition flex items-center gap-1 cursor-pointer shadow-xs"
+                              title={isMemberPartner ? 'Remove Partner from Firm' : 'Remove Team Member from Firm'}
+                            >
+                              <span>🗑️</span>
+                              <span>Remove</span>
+                            </button>
+                          </>
                         )}
                       </div>
                     </div>
@@ -3612,24 +3976,305 @@ export function FirmPortal() {
         {/* ========================================================================= */}
         {activeTab === 'drive' && (
           <div className="space-y-6">
-            <div className="p-6 rounded-2xl bg-slate-950 border border-slate-800 space-y-4">
-              <div className="flex items-center justify-between">
+            {/* 1. Connection Status Header */}
+            <div className="p-6 rounded-2xl bg-slate-950 border border-slate-800 space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
-                  <h3 className="text-base font-bold text-white">Bring-Your-Own Google Drive</h3>
-                  <p className="text-xs text-slate-400">
-                    Store all client GST files and filings directly inside your firm's private Google Workspace
+                  <h3 className="text-base font-bold text-white">Bring-Your-Own Google Drive (BYOD)</h3>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Store all client GST files, 2B reconciliations, and filed returns directly inside your firm&apos;s private Google Drive.
                   </p>
                 </div>
-                <span
-                  className={`text-xs font-bold px-3 py-1 rounded-full ${
-                    driveConfig.is_connected
-                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                      : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                <div className="flex items-center gap-2.5">
+                  <span
+                    className={`text-xs font-bold px-3 py-1 rounded-full ${
+                      driveConfig.is_connected
+                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                        : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                    }`}
+                  >
+                    {driveConfig.is_connected ? '● Connected & Verified' : '○ Not Configured'}
+                  </span>
+                </div>
+              </div>
+
+              {driveFeedback && (
+                <div
+                  className={`p-3.5 rounded-xl border text-xs font-medium ${
+                    driveFeedback.type === 'success'
+                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                      : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
                   }`}
                 >
-                  {driveConfig.is_connected ? '● Connected' : '○ Not Configured'}
-                </span>
+                  {driveFeedback.text}
+                </div>
+              )}
+
+              {driveConfig.is_connected && (
+                <div className="p-4 rounded-xl bg-slate-900/80 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1 text-xs">
+                    <div className="flex items-center gap-2">
+                      <span className="text-slate-400">Linked Root Folder:</span>
+                      <strong className="text-white">{driveConfig.root_folder_name || 'GSTBro Firm Drive'}</strong>
+                      <span className="text-[10px] px-2 py-0.5 rounded bg-blue-500/10 text-blue-300 border border-blue-500/20 font-mono">
+                        {driveConfig.auth_type || 'SERVICE_ACCOUNT'}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-400 font-mono">
+                      Folder ID: {driveConfig.root_folder_id}
+                    </div>
+                  </div>
+                  {!isStaff && (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={driveBusy}
+                        onClick={handleTestDrive}
+                        className="px-3.5 py-2 rounded-xl bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border border-blue-500/30 text-xs font-bold transition cursor-pointer"
+                      >
+                        {driveBusy ? 'Testing...' : '🔍 Test Connection'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={driveBusy}
+                        onClick={handleDisconnectDrive}
+                        className="px-3.5 py-2 rounded-xl bg-rose-950/60 hover:bg-rose-900 text-rose-300 border border-rose-800/60 text-xs font-bold transition cursor-pointer"
+                      >
+                        Disconnect
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* 2. Setup / Update Drive Connection Form */}
+              {!isStaff && (
+                <form onSubmit={handleConnectDrive} className="pt-4 border-t border-slate-800 space-y-4">
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setDriveAuthMode('SERVICE_ACCOUNT')}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                        driveAuthMode === 'SERVICE_ACCOUNT'
+                          ? 'bg-blue-600 text-white border-blue-500'
+                          : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
+                      }`}
+                    >
+                      📁 Shared Folder (Recommended)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDriveAuthMode('OAUTH')}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                        driveAuthMode === 'OAUTH'
+                          ? 'bg-blue-600 text-white border-blue-500'
+                          : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
+                      }`}
+                    >
+                      🔐 Google Workspace OAuth
+                    </button>
+                  </div>
+
+                  {driveAuthMode === 'SERVICE_ACCOUNT' ? (
+                    <div className="p-4 rounded-xl bg-slate-900/70 border border-slate-800 space-y-3 text-xs">
+                      <p className="font-bold text-slate-200">How to link your Google Drive in 2 steps:</p>
+                      <ol className="list-decimal list-inside space-y-1.5 text-slate-400">
+                        <li>
+                          Create a folder in your Google Drive (e.g. <code className="text-slate-200">GSTBro Client Vault</code>) and share it (<strong>Editor</strong> access) with:
+                          {platformServiceAccountEmail ? (
+                            <span className="mt-1.5 flex items-center gap-2 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono text-[11px] text-emerald-300">
+                              <span className="truncate">{platformServiceAccountEmail}</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  navigator.clipboard.writeText(platformServiceAccountEmail);
+                                  showNotification('Service Account email copied!');
+                                }}
+                                className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-white text-[10px] font-sans font-bold shrink-0 cursor-pointer"
+                              >
+                                Copy
+                              </button>
+                            </span>
+                          ) : (
+                            <span className="text-amber-300"> your custom Service Account email below</span>
+                          )}
+                        </li>
+                        <li>Paste the Google Drive Folder URL or Folder ID below and click <strong>Verify &amp; Link Drive</strong>.</li>
+                      </ol>
+
+                      <label className="flex items-center gap-2 pt-1 text-[11px] text-slate-400 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={driveForm.useCustomServiceAccount}
+                          onChange={(e) => setDriveForm({ ...driveForm, useCustomServiceAccount: e.target.checked })}
+                          className="rounded border-slate-700"
+                        />
+                        <span>Use my firm&apos;s own Service Account JSON key (optional)</span>
+                      </label>
+
+                      {driveForm.useCustomServiceAccount && (
+                        <textarea
+                          rows={4}
+                          placeholder='Paste Service Account JSON key ({ "type": "service_account", ... })'
+                          value={driveForm.serviceAccountJson}
+                          onChange={(e) => setDriveForm({ ...driveForm, serviceAccountJson: e.target.value })}
+                          className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-[11px] font-mono text-white"
+                        />
+                      )}
+                    </div>
+                  ) : (
+                    <div className="p-4 rounded-xl bg-slate-900/70 border border-slate-800 space-y-3 text-xs">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <p className="text-slate-300">
+                          Authorize GSTBro via Google OAuth2 or provide a refresh token &amp; folder ID.
+                        </p>
+                        {driveOauthConfigured && (
+                          <button
+                            type="button"
+                            onClick={handleStartDriveOAuth}
+                            disabled={driveBusy}
+                            className="px-4 py-2 rounded-xl bg-white text-slate-900 font-bold text-xs hover:bg-slate-100 transition shrink-0 cursor-pointer"
+                          >
+                            Connect with Google &rarr;
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        type="text"
+                        placeholder="Google OAuth Refresh Token (if connecting manually)"
+                        value={driveForm.refreshToken}
+                        onChange={(e) => setDriveForm({ ...driveForm, refreshToken: e.target.value })}
+                        className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white"
+                      />
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-300 mb-1">
+                        Google Drive Folder URL or ID *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="https://drive.google.com/drive/folders/1AbC..."
+                        value={driveForm.rootFolderId}
+                        onChange={(e) => setDriveForm({ ...driveForm, rootFolderId: e.target.value })}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-300 mb-1">
+                        Display Folder Label (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Sharma & Co. GST Vault"
+                        value={driveForm.rootFolderName}
+                        onChange={(e) => setDriveForm({ ...driveForm, rootFolderName: e.target.value })}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={driveBusy}
+                      className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-bold text-xs shadow cursor-pointer transition"
+                    >
+                      {driveBusy ? 'Verifying Folder Access...' : 'Verify & Link Google Drive'}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+
+            {/* 3. Document Auto-Routing Rules */}
+            <div className="p-6 rounded-2xl bg-slate-950 border border-slate-800 space-y-4">
+              <div>
+                <h3 className="text-base font-bold text-white">Document Auto-Routing Rules</h3>
+                <p className="text-xs text-slate-400">
+                  Automatically organize client uploads into structured subfolders inside your linked Google Drive.
+                </p>
               </div>
+
+              {!isStaff && (
+                <form onSubmit={handleCreateRoutingRule} className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end p-4 rounded-xl bg-slate-900/60 border border-slate-800">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-300 mb-1">Document Category</label>
+                    <select
+                      value={newRoutingRule.category}
+                      onChange={(e) => setNewRoutingRule({ ...newRoutingRule, category: e.target.value as any })}
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
+                    >
+                      <option value="SALES">Sales Invoices (GSTR-1)</option>
+                      <option value="PURCHASES">Purchase Register (2B)</option>
+                      <option value="BANK">Bank Statements</option>
+                      <option value="FILED_RETURNS">Filed Returns &amp; ARN</option>
+                      <option value="NOTICES">GST Notices &amp; Replies</option>
+                      <option value="CLIENT_DOCS">KYC &amp; Registration Docs</option>
+                      <option value="CUSTOM">Custom Category</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-300 mb-1">Rule Name</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Monthly Sales Routing"
+                      value={newRoutingRule.ruleName}
+                      onChange={(e) => setNewRoutingRule({ ...newRoutingRule, ruleName: e.target.value })}
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-300 mb-1">Folder Path Template</label>
+                    <input
+                      type="text"
+                      required
+                      value={newRoutingRule.targetPathTemplate}
+                      onChange={(e) => setNewRoutingRule({ ...newRoutingRule, targetPathTemplate: e.target.value })}
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={routingBusy}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer transition"
+                  >
+                    {routingBusy ? 'Adding...' : '+ Add Rule'}
+                  </button>
+                </form>
+              )}
+
+              {routingRules.length === 0 ? (
+                <p className="text-xs text-slate-500 py-4 text-center">No custom routing rules configured yet.</p>
+              ) : (
+                <div className="divide-y divide-slate-800 border border-slate-800 rounded-xl overflow-hidden">
+                  {routingRules.map((rule) => (
+                    <div key={rule.id} className="p-3.5 bg-slate-900/40 flex items-center justify-between gap-3 text-xs">
+                      <div className="space-y-0.5">
+                        <div className="flex items-center gap-2">
+                          <span className="px-2 py-0.5 rounded bg-blue-500/10 text-blue-300 border border-blue-500/20 text-[10px] font-bold">
+                            {rule.category}
+                          </span>
+                          <strong className="text-white">{rule.rule_name}</strong>
+                        </div>
+                        <div className="text-[11px] text-slate-400 font-mono">{rule.target_path_template}</div>
+                      </div>
+                      {!isStaff && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteRoutingRule(rule.id)}
+                          className="px-2.5 py-1 rounded-lg bg-rose-950/60 hover:bg-rose-900 text-rose-300 border border-rose-800/60 text-[11px] font-bold cursor-pointer"
+                        >
+                          Delete
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -4148,12 +4793,21 @@ export function FirmPortal() {
               <h3 className="font-bold text-base text-white">Onboard Client into Practice</h3>
               <button
                 type="button"
-                onClick={() => setShowNewClientModal(false)}
+                onClick={() => {
+                  setModalError(null);
+                  setShowNewClientModal(false);
+                }}
                 className="text-slate-400 hover:text-white"
               >
                 ✕
               </button>
             </div>
+
+            {modalError && (
+              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs font-medium">
+                {modalError}
+              </div>
+            )}
 
             <div className="space-y-3">
               <div>
@@ -4232,6 +4886,27 @@ export function FirmPortal() {
                     </option>
                   ))}
                 </select>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-semibold text-slate-300">Client Login Password (Min 8 chars)</label>
+                  <button
+                    type="button"
+                    onClick={() => setNewClientForm({ ...newClientForm, password: generateStrongPassword('Client') })}
+                    className="text-[11px] font-bold text-blue-400 hover:text-blue-300 cursor-pointer"
+                  >
+                    ⚡ Generate Strong Password
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  placeholder="Leave blank for default: Client@123456"
+                  value={newClientForm.password}
+                  onChange={(e) => setNewClientForm({ ...newClientForm, password: e.target.value })}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white"
+                />
+                <span className="text-[10px] text-slate-500 mt-1 block">Client can log in immediately at /login and will be prompted to reset on first login.</span>
               </div>
             </div>
 
@@ -4572,7 +5247,21 @@ export function FirmPortal() {
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-300 mb-1">Initial Password (Force-Reset on Login)</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block font-semibold text-slate-300">Initial Password (Force-Reset on Login)</label>
+                  <button
+                    type="button"
+                    onClick={() => setInvitePartnerForm({ ...invitePartnerForm, password: generateStrongPassword('Partner') })}
+                    className="text-[11px] font-bold text-amber-400 hover:text-amber-300 cursor-pointer"
+                  >
+                    ⚡ Generate
+                  </button>
+                </div>
+                {modalError && showInvitePartnerModal && (
+                  <div className="mb-2 p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs font-medium">
+                    {modalError}
+                  </div>
+                )}
                 <input
                   type="text"
                   placeholder="e.g. Partner@123456"
@@ -4661,14 +5350,28 @@ export function FirmPortal() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Initial Password</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-semibold text-slate-300">Initial Password</label>
+                  <button
+                    type="button"
+                    onClick={() => setInviteStaffForm({ ...inviteStaffForm, password: generateStrongPassword('Staff') })}
+                    className="text-[11px] font-bold text-blue-400 hover:text-blue-300 cursor-pointer"
+                  >
+                    ⚡ Generate
+                  </button>
+                </div>
+                {modalError && showInviteStaffModal && (
+                  <div className="mb-2 p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs font-medium">
+                    {modalError}
+                  </div>
+                )}
                 <input
                   type="text"
-                  placeholder="e.g. Article@123456"
+                  placeholder="e.g. Article@123456 (min 8 chars)"
                   required
                   value={inviteStaffForm.password}
                   onChange={(e) => setInviteStaffForm({ ...inviteStaffForm, password: e.target.value })}
-                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
+                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white"
                 />
               </div>
             </div>
@@ -5288,6 +5991,130 @@ export function FirmPortal() {
                   <span>💌 Send In-App Chat</span>
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: GENERATED LOGIN CREDENTIALS HANDOFF */}
+      {createdCredentials && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-slate-950 border border-emerald-500/40 rounded-2xl sm:rounded-3xl p-5 sm:p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400">
+                  {createdCredentials.roleLabel}
+                </span>
+                <h3 className="font-bold text-base text-white">{createdCredentials.title}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCreatedCredentials(null)}
+                className="text-slate-400 hover:text-white font-bold cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-2 text-xs">
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-400">Name:</span>
+                <strong className="text-white">{createdCredentials.name}</strong>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-400">Login Portal:</span>
+                <span className="font-mono text-blue-400">https://gstbro.com/login</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-400">Email:</span>
+                <span className="font-mono text-white">{createdCredentials.email}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-400">Temporary Password:</span>
+                <span className="font-mono font-bold text-emerald-300">{createdCredentials.password}</span>
+              </div>
+            </div>
+
+            <p className="text-[11px] text-slate-400">
+              Share these credentials securely. The user will be prompted to set a new private password on their first sign-in.
+            </p>
+
+            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-800">
+              <button
+                type="button"
+                onClick={() => {
+                  const bundle = `Welcome to ${firm?.name || 'GSTBro'} (${createdCredentials.roleLabel})\nLogin: https://gstbro.com/login\nEmail: ${createdCredentials.email}\nTemporary Password: ${createdCredentials.password}`;
+                  navigator.clipboard.writeText(bundle);
+                  showNotification('Login credentials copied to clipboard!');
+                }}
+                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs cursor-pointer"
+              >
+                📋 Copy Credentials
+              </button>
+              {createdCredentials.phone && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const msg = encodeURIComponent(
+                      `Welcome to ${firm?.name || 'GSTBro'}!\nYour ${createdCredentials.roleLabel} account is ready.\nLogin: https://gstbro.com/login\nEmail: ${createdCredentials.email}\nTemporary Password: ${createdCredentials.password}`
+                    );
+                    window.open(`https://wa.me/${createdCredentials.phone?.replace(/\D/g, '')}?text=${msg}`, '_blank');
+                  }}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer"
+                >
+                  🟢 WhatsApp
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setCreatedCredentials(null)}
+                className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-semibold cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: CLIENT ACCESS AUDIT LOGS */}
+      {showAuditModal && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-3xl bg-slate-950 border border-slate-800 rounded-2xl sm:rounded-3xl p-5 sm:p-6 space-y-4 shadow-2xl max-h-[85vh] flex flex-col">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="font-bold text-base text-white">🛡️ Client Data &amp; Access Audit Trail</h3>
+                <p className="text-xs text-slate-400">Tracks staff &amp; partner access to client GST records and handovers</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAuditModal(false)}
+                className="text-slate-400 hover:text-white font-bold cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="overflow-y-auto flex-1 divide-y divide-slate-800 border border-slate-800 rounded-xl">
+              {auditLogs.length === 0 ? (
+                <p className="text-xs text-slate-500 py-8 text-center">No client access audit events recorded yet.</p>
+              ) : (
+                auditLogs.map((log: any) => (
+                  <div key={log.id} className="p-3 text-xs flex items-center justify-between gap-3 bg-slate-900/40">
+                    <div>
+                      <span className="font-bold text-white">{log.actor?.name || 'Team User'}</span>{' '}
+                      <span className="text-blue-400 font-mono text-[11px]">{log.action}</span>{' '}
+                      {log.client && (
+                        <span className="text-slate-300">on {log.client.business_name || log.client.name}</span>
+                      )}
+                      {log.notes && <p className="text-[11px] text-slate-400 mt-0.5">{log.notes}</p>}
+                    </div>
+                    <span className="text-[10px] text-slate-500 font-mono shrink-0">
+                      {new Date(log.created_at).toLocaleString()}
+                    </span>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </div>

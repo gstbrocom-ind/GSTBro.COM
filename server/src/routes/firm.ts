@@ -8,6 +8,102 @@ import { createWelcomeCodes, revokeWelcomeCode, getWelcomeCodesSummary, getAllWe
 import { parseRawClientNotes } from '../services/aiIntakeService.js';
 import { generateCaOnboardingDocKit } from '../services/caDocumentTemplates.js';
 import { getDriveService } from '../services/googleDrive.js';
+import { google } from 'googleapis';
+import { env } from '../config/env.js';
+
+function extractDriveFolderId(input: string): string {
+  const trimmed = input.trim();
+  const folderMatch = trimmed.match(/\/folders\/([a-zA-Z0-9_-]+)/);
+  if (folderMatch) return folderMatch[1];
+  const idMatch = trimmed.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  if (idMatch) return idMatch[1];
+  return trimmed;
+}
+
+function getPlatformServiceAccountEmail(): string | null {
+  try {
+    if (!env.GOOGLE_SERVICE_ACCOUNT_JSON) return null;
+    let raw = env.GOOGLE_SERVICE_ACCOUNT_JSON.trim();
+    if ((raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'"))) {
+      raw = raw.slice(1, -1).trim();
+    }
+    if (raw.startsWith('ey') && !raw.includes('{')) {
+      raw = Buffer.from(raw, 'base64').toString('utf-8');
+    }
+    const parsed = JSON.parse(raw);
+    return parsed?.client_email || null;
+  } catch {
+    return null;
+  }
+}
+
+async function verifyDriveFolderAccess(opts: {
+  authType: 'OAUTH' | 'SERVICE_ACCOUNT';
+  rootFolderId: string;
+  refreshToken?: string | null;
+  serviceAccountJson?: string | null;
+}): Promise<{ ok: boolean; folderName?: string; error?: string }> {
+  try {
+    if (opts.authType === 'SERVICE_ACCOUNT') {
+      const jsonStr = opts.serviceAccountJson?.trim() || env.GOOGLE_SERVICE_ACCOUNT_JSON;
+      if (!jsonStr) {
+        return { ok: false, error: 'Google Service Account credentials are not configured on the server.' };
+      }
+      let raw = jsonStr;
+      if ((raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'"))) {
+        raw = raw.slice(1, -1).trim();
+      }
+      if (raw.startsWith('ey') && !raw.includes('{')) {
+        raw = Buffer.from(raw, 'base64').toString('utf-8');
+      }
+      const credentials = JSON.parse(raw);
+      if (typeof credentials.private_key === 'string') {
+        credentials.private_key = credentials.private_key.replace(/\\n/g, '\n');
+      }
+      const auth = new google.auth.GoogleAuth({
+        credentials,
+        scopes: ['https://www.googleapis.com/auth/drive'],
+      });
+      const drive = google.drive({ version: 'v3', auth });
+      const res = await drive.files.get({
+        fileId: opts.rootFolderId,
+        fields: 'id, name, mimeType',
+        supportsAllDrives: true,
+      });
+      if (res.data.mimeType !== 'application/vnd.google-apps.folder') {
+        return { ok: false, error: 'The provided Google Drive ID is not a folder.' };
+      }
+      return { ok: true, folderName: res.data.name || undefined };
+    }
+
+    // OAUTH mode
+    if (!env.GOOGLE_OAUTH_CLIENT_ID || !env.GOOGLE_OAUTH_CLIENT_SECRET) {
+      return { ok: false, error: 'Google OAuth Client ID/Secret is not configured on the server. Use Shared Folder (Service Account) mode instead.' };
+    }
+    if (!opts.refreshToken) {
+      return { ok: false, error: 'Missing Google OAuth refresh token.' };
+    }
+    const oauth2Client = new google.auth.OAuth2(
+      env.GOOGLE_OAUTH_CLIENT_ID,
+      env.GOOGLE_OAUTH_CLIENT_SECRET,
+      `${env.SITE_URL}/api/firm/drive/oauth/callback`
+    );
+    oauth2Client.setCredentials({ refresh_token: opts.refreshToken });
+    const drive = google.drive({ version: 'v3', auth: oauth2Client });
+    const res = await drive.files.get({
+      fileId: opts.rootFolderId,
+      fields: 'id, name, mimeType',
+      supportsAllDrives: true,
+    });
+    if (res.data.mimeType !== 'application/vnd.google-apps.folder') {
+      return { ok: false, error: 'The provided Google Drive ID is not a folder.' };
+    }
+    return { ok: true, folderName: res.data.name || undefined };
+  } catch (err: any) {
+    const msg = err?.response?.data?.error?.message || err?.message || 'Unable to access Google Drive folder';
+    return { ok: false, error: msg };
+  }
+}
 
 export const firmRoutes: FastifyPluginAsync = async (app) => {
   app.register(async (firmScope) => {
@@ -521,60 +617,83 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
     firmScope.post('/api/firm/clients', async (request, reply) => {
       const firmId = request.user.firm_id!;
       const bodySchema = z.object({
-        name: z.string().min(2),
-        business_name: z.string().optional(),
-        email: z.string().email(),
-        phone: z.string().optional(),
-        gstin: z.string().optional(),
-        state: z.string().optional(),
-        address: z.string().optional(),
-        assigned_staff_id: z.string().uuid().optional().nullable(),
+        name: z.string().trim().min(2, 'Contact name must be at least 2 characters'),
+        business_name: z.string().trim().optional(),
+        email: z.string().trim().email('Please enter a valid client email address'),
+        phone: z.string().trim().optional(),
+        gstin: z.string().trim().optional(),
+        state: z.string().trim().optional(),
+        address: z.string().trim().optional(),
+        password: z.string().min(8, 'Password must be at least 8 characters').max(128).optional(),
+        must_reset_password: z.boolean().optional(),
+        assigned_staff_id: z.preprocess(
+          (val) => (val === '' ? null : val),
+          z.string().uuid('Invalid assigned staff ID').optional().nullable()
+        ),
       });
 
       const parsed = bodySchema.safeParse(request.body);
       if (!parsed.success) {
-        return reply.status(400).send({ error: parsed.error.format() });
+        const firstIssue = parsed.error.issues[0];
+        return reply.status(400).send({ error: firstIssue?.message || 'Invalid client details' });
       }
+
+      const normalizedEmail = parsed.data.email.toLowerCase().trim();
 
       // Check if user already exists
       const { data: existingUser } = await supabase
         .from('users')
-        .select('id, firm_id')
-        .eq('email', parsed.data.email.toLowerCase().trim())
+        .select('id, firm_id, role')
+        .eq('email', normalizedEmail)
         .maybeSingle();
 
       if (existingUser) {
         if (existingUser.firm_id && existingUser.firm_id !== firmId) {
-          return reply.status(400).send({ error: 'A client with this email is already registered with another firm' });
+          return reply.status(409).send({ error: 'A user with this email is already registered with another firm.' });
         }
-        // Associate with this firm
+        if (existingUser.role && existingUser.role !== 'CLIENT') {
+          return reply.status(409).send({ error: `This email belongs to an existing ${existingUser.role} account and cannot be converted into a client login.` });
+        }
+
+        const updatePayload: Record<string, unknown> = {
+          firm_id: firmId,
+          name: parsed.data.name,
+          business_name: parsed.data.business_name || null,
+          phone: parsed.data.phone || null,
+          gstin: parsed.data.gstin || null,
+          state: parsed.data.state || null,
+          address: parsed.data.address || null,
+          assigned_staff_id: parsed.data.assigned_staff_id ?? null,
+        };
+        if (parsed.data.password) {
+          updatePayload.password_hash = await hashPassword(parsed.data.password);
+          updatePayload.must_reset_password = parsed.data.must_reset_password ?? true;
+        }
+
         const { data: updated, error: updateErr } = await supabase
           .from('users')
-          .update({
-            firm_id: firmId,
-            name: parsed.data.name,
-            business_name: parsed.data.business_name || null,
-            phone: parsed.data.phone || null,
-            gstin: parsed.data.gstin || null,
-            state: parsed.data.state || null,
-            address: parsed.data.address || null,
-            assigned_staff_id: parsed.data.assigned_staff_id || null,
-          })
+          .update(updatePayload)
           .eq('id', existingUser.id)
           .select('id, name, email, phone, business_name, gstin, filing_stage, assigned_staff_id')
           .single();
 
         if (updateErr) return reply.status(500).send({ error: updateErr.message });
-        return reply.send({ success: true, client: updated });
+        return reply.send({
+          success: true,
+          client: updated,
+          alreadyExisted: true,
+          temporaryPassword: parsed.data.password || undefined,
+        });
       }
 
-      // Create new client record
-      const defaultPasswordHash = await hashPassword('Client@123456');
+      // Create new client record with login credentials
+      const initialPassword = parsed.data.password || 'Client@123456';
+      const defaultPasswordHash = await hashPassword(initialPassword);
       const { data: newClient, error: insertErr } = await supabase
         .from('users')
         .insert({
           firm_id: firmId,
-          email: parsed.data.email.toLowerCase().trim(),
+          email: normalizedEmail,
           name: parsed.data.name,
           business_name: parsed.data.business_name || null,
           phone: parsed.data.phone || null,
@@ -584,8 +703,9 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
           role: 'CLIENT',
           password_hash: defaultPasswordHash,
           email_verified: true,
+          must_reset_password: parsed.data.must_reset_password ?? true,
           filing_stage: 'DATA_COLLECTION',
-          assigned_staff_id: parsed.data.assigned_staff_id || null,
+          assigned_staff_id: parsed.data.assigned_staff_id ?? null,
         })
         .select('id, name, email, phone, business_name, gstin, filing_stage, assigned_staff_id')
         .single();
@@ -593,7 +713,11 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
       if (insertErr) {
         return reply.status(500).send({ error: insertErr.message });
       }
-      return reply.send({ success: true, client: newClient });
+      return reply.send({
+        success: true,
+        client: newClient,
+        temporaryPassword: initialPassword,
+      });
     });
 
     // 14. Update Client Filing Stage or Assigned Staff
@@ -727,34 +851,55 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
     firmScope.post('/api/firm/team/invite', { preHandler: [requireFirmAdmin()] }, async (request, reply) => {
       const firmId = request.user.firm_id!;
       const bodySchema = z.object({
-        name: z.string().min(2),
-        email: z.string().email(),
-        phone: z.string().optional().nullable(),
+        name: z.string().trim().min(2, 'Full name must be at least 2 characters'),
+        email: z.string().trim().email('Please enter a valid email address'),
+        phone: z.string().trim().optional().nullable(),
         firm_role: z.enum(['FIRM_PARTNER', 'FIRM_MANAGER', 'FIRM_STAFF']).default('FIRM_STAFF'),
-        team_group: z.string().default('General'),
-        password: z.string().min(8).optional(),
-        icai_membership_no: z.string().optional().nullable(),
+        team_group: z.string().trim().default('General'),
+        password: z.string().min(8, 'Password must be at least 8 characters').max(128).optional().or(z.literal('')),
+        icai_membership_no: z.string().trim().optional().nullable(),
         icai_membership_type: z.enum(['FCA', 'ACA']).optional().nullable(),
-        cop_number: z.string().optional().nullable(),
-        partner_designation: z.string().optional().nullable(),
+        cop_number: z.string().trim().optional().nullable(),
+        partner_designation: z.string().trim().optional().nullable(),
       });
 
       const parsed = bodySchema.safeParse(request.body);
       if (!parsed.success) {
-        return reply.status(400).send({ error: parsed.error.format() });
+        const firstIssue = parsed.error.issues[0];
+        return reply.status(400).send({ error: firstIssue?.message || 'Invalid team member details' });
+      }
+
+      const normalizedEmail = parsed.data.email.toLowerCase().trim();
+
+      const { data: existingUser } = await supabase
+        .from('users')
+        .select('id, firm_id, role')
+        .eq('email', normalizedEmail)
+        .maybeSingle();
+
+      if (existingUser) {
+        if (existingUser.firm_id && existingUser.firm_id !== firmId) {
+          return reply.status(409).send({ error: 'This email is already registered with another firm.' });
+        }
+        return reply.status(409).send({ error: 'An account with this email already exists in your practice. Use Reset Password if they need new credentials.' });
       }
 
       const isPartner = parsed.data.firm_role === 'FIRM_PARTNER';
       const role = isPartner ? 'FIRM_PARTNER' : 'FIRM_STAFF';
-      const defaultPassword = parsed.data.password || (isPartner ? 'Partner@123456' : 'Staff@123456');
-      const passwordHash = await hashPassword(defaultPassword);
+      const initialPassword =
+        parsed.data.password && parsed.data.password.trim().length >= 8
+          ? parsed.data.password.trim()
+          : isPartner
+          ? 'Partner@123456'
+          : 'Staff@123456';
+      const passwordHash = await hashPassword(initialPassword);
 
       const { data, error } = await supabase
         .from('users')
         .insert({
           firm_id: firmId,
           name: parsed.data.name,
-          email: parsed.data.email.toLowerCase().trim(),
+          email: normalizedEmail,
           phone: parsed.data.phone || null,
           role: role,
           firm_role: parsed.data.firm_role,
@@ -773,7 +918,52 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
       if (error) {
         return reply.status(500).send({ error: error.message });
       }
-      return reply.send({ success: true, member: data });
+      return reply.send({ success: true, member: data, temporaryPassword: initialPassword });
+    });
+
+    // 16a. Reset Password for any Client, Staff, or Partner in this Firm
+    firmScope.post('/api/firm/users/:id/reset-password', { preHandler: [requireFirmAdmin()] }, async (request, reply) => {
+      const firmId = request.user.firm_id!;
+      const { id } = request.params as { id: string };
+      const bodySchema = z.object({
+        newPassword: z.string().min(8, 'Password must be at least 8 characters').max(128).optional(),
+      });
+      const parsed = bodySchema.safeParse(request.body || {});
+      if (!parsed.success) {
+        return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid password' });
+      }
+
+      const { data: targetUser } = await supabase
+        .from('users')
+        .select('id, name, email, role, firm_id')
+        .eq('id', id)
+        .eq('firm_id', firmId)
+        .maybeSingle();
+
+      if (!targetUser) {
+        return reply.status(404).send({ error: 'User not found in your firm.' });
+      }
+
+      const tempPassword =
+        parsed.data.newPassword ||
+        `GstBro@${Math.random().toString(36).slice(2, 8).toUpperCase()}9`;
+      const passwordHash = await hashPassword(tempPassword);
+
+      const { error } = await supabase
+        .from('users')
+        .update({ password_hash: passwordHash, must_reset_password: true })
+        .eq('id', id)
+        .eq('firm_id', firmId);
+
+      if (error) {
+        return reply.status(500).send({ error: error.message });
+      }
+
+      return reply.send({
+        success: true,
+        user: { id: targetUser.id, name: targetUser.name, email: targetUser.email, role: targetUser.role },
+        temporaryPassword: tempPassword,
+      });
     });
 
     // 16b. Handover Client Portfolio & Tasks between Staff Members (Partner/Admin Only)
@@ -1030,7 +1220,7 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
     // GOOGLE DRIVE BYOD & DOCUMENT ROUTING
     // ==========================================
 
-    // 20. Get Google Drive BYOD Config
+    // 20. Get Google Drive BYOD Config & Service Account Info
     firmScope.get('/api/firm/drive', { preHandler: [requireFirmAdmin()] }, async (request, reply) => {
       const firmId = request.user.firm_id!;
       const { data, error } = await supabase
@@ -1042,23 +1232,41 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
       if (error) {
         return reply.status(500).send({ error: error.message });
       }
-      return reply.send({ driveConfig: data || { is_connected: false } });
+      return reply.send({
+        driveConfig: data || { is_connected: false },
+        platformServiceAccountEmail: getPlatformServiceAccountEmail(),
+        oauthConfigured: Boolean(env.GOOGLE_OAUTH_CLIENT_ID && env.GOOGLE_OAUTH_CLIENT_SECRET),
+      });
     });
 
-    // 21. Configure / Connect Google Drive BYOD
+    // 21. Configure / Connect Google Drive BYOD (Verifies live Drive folder access)
     firmScope.post('/api/firm/drive', { preHandler: [requireFirmAdmin()] }, async (request, reply) => {
       const firmId = request.user.firm_id!;
       const bodySchema = z.object({
         authType: z.enum(['OAUTH', 'SERVICE_ACCOUNT']),
-        rootFolderId: z.string().min(1),
-        rootFolderName: z.string().min(1),
-        refreshToken: z.string().optional(),
-        serviceAccountJson: z.string().optional(),
+        rootFolderId: z.string().trim().min(5, 'Please enter a valid Google Drive Folder ID or URL'),
+        rootFolderName: z.string().trim().optional(),
+        refreshToken: z.string().trim().optional(),
+        serviceAccountJson: z.string().trim().optional(),
       });
 
       const parsed = bodySchema.safeParse(request.body);
       if (!parsed.success) {
-        return reply.status(400).send({ error: parsed.error.format() });
+        return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid Google Drive configuration' });
+      }
+
+      const folderId = extractDriveFolderId(parsed.data.rootFolderId);
+      const verify = await verifyDriveFolderAccess({
+        authType: parsed.data.authType,
+        rootFolderId: folderId,
+        refreshToken: parsed.data.refreshToken || null,
+        serviceAccountJson: parsed.data.serviceAccountJson || null,
+      });
+
+      if (!verify.ok) {
+        return reply.status(400).send({
+          error: `Google Drive verification failed: ${verify.error}. Make sure the folder is shared with the Service Account email (Editor access).`,
+        });
       }
 
       const { data, error } = await supabase
@@ -1067,8 +1275,8 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
           {
             firm_id: firmId,
             auth_type: parsed.data.authType,
-            root_folder_id: parsed.data.rootFolderId,
-            root_folder_name: parsed.data.rootFolderName,
+            root_folder_id: folderId,
+            root_folder_name: parsed.data.rootFolderName?.trim() || verify.folderName || 'GSTBro Firm Drive',
             refresh_token_encrypted: parsed.data.refreshToken || null,
             service_account_json_encrypted: parsed.data.serviceAccountJson || null,
             is_connected: true,
@@ -1083,6 +1291,72 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
         return reply.status(500).send({ error: error.message });
       }
       return reply.send({ success: true, driveConfig: data });
+    });
+
+    // 21b. Test Existing Google Drive BYOD Connection
+    firmScope.post('/api/firm/drive/test', { preHandler: [requireFirmAdmin()] }, async (request, reply) => {
+      const firmId = request.user.firm_id!;
+      const { data: cfg, error } = await supabase
+        .from('firm_drive_configs')
+        .select('*')
+        .eq('firm_id', firmId)
+        .maybeSingle();
+
+      if (error || !cfg || !cfg.root_folder_id) {
+        return reply.status(404).send({ error: 'Google Drive is not configured for this firm yet.' });
+      }
+
+      const verify = await verifyDriveFolderAccess({
+        authType: cfg.auth_type,
+        rootFolderId: cfg.root_folder_id,
+        refreshToken: cfg.refresh_token_encrypted,
+        serviceAccountJson: cfg.service_account_json_encrypted,
+      });
+
+      if (!verify.ok) {
+        return reply.status(400).send({ error: verify.error || 'Drive connection test failed' });
+      }
+      return reply.send({ success: true, folderName: verify.folderName || cfg.root_folder_name, folderId: cfg.root_folder_id });
+    });
+
+    // 21c. Disconnect Google Drive BYOD
+    firmScope.delete('/api/firm/drive', { preHandler: [requireFirmAdmin()] }, async (request, reply) => {
+      const firmId = request.user.firm_id!;
+      const { error } = await supabase
+        .from('firm_drive_configs')
+        .update({
+          is_connected: false,
+          refresh_token_encrypted: null,
+          service_account_json_encrypted: null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('firm_id', firmId);
+
+      if (error) {
+        return reply.status(500).send({ error: error.message });
+      }
+      return reply.send({ success: true });
+    });
+
+    // 21d. Google OAuth2 URL generator (when GOOGLE_OAUTH_CLIENT_ID is configured)
+    firmScope.get('/api/firm/drive/oauth/url', { preHandler: [requireFirmAdmin()] }, async (request, reply) => {
+      if (!env.GOOGLE_OAUTH_CLIENT_ID || !env.GOOGLE_OAUTH_CLIENT_SECRET) {
+        return reply.status(400).send({
+          error: 'Google OAuth Client ID/Secret is not configured on the server. Please use the Shared Folder (Service Account) tab to link your Google Drive immediately.',
+        });
+      }
+      const oauth2Client = new google.auth.OAuth2(
+        env.GOOGLE_OAUTH_CLIENT_ID,
+        env.GOOGLE_OAUTH_CLIENT_SECRET,
+        `${env.SITE_URL}/api/firm/drive/oauth/callback`
+      );
+      const url = oauth2Client.generateAuthUrl({
+        access_type: 'offline',
+        prompt: 'consent',
+        scope: ['https://www.googleapis.com/auth/drive.file', 'https://www.googleapis.com/auth/drive.metadata.readonly'],
+        state: request.user.firm_id!,
+      });
+      return reply.send({ url });
     });
 
     // 22. Get Document Routing Rules

@@ -155,7 +155,8 @@ export function requireFirmAdmin() {
       request.user?.role === 'FIRM_PARTNER' || 
       request.user?.firm_role === 'FIRM_OWNER' || 
       request.user?.firm_role === 'FIRM_PARTNER' || 
-      request.user?.role === 'ADMIN';
+      request.user?.role === 'ADMIN' ||
+      request.user?.role === 'SUPER_ADMIN';
 
     if (!request.user || !isFirmAdmin) {
       return reply.status(403).send({ error: 'Forbidden: Firm Partner or Owner privileges required.' });

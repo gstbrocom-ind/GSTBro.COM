@@ -55,8 +55,29 @@ export async function apiFetch<T>(
     let errorCode = '';
     try {
       const err = await res.json();
-      if (err.error || err.message) {
-        errorMessage = err.error || err.message;
+      if (typeof err.error === 'string' && err.error) {
+        errorMessage = err.error;
+      } else if (typeof err.message === 'string' && err.message) {
+        errorMessage = err.message;
+      } else if (err.error && typeof err.error === 'object') {
+        const flattenErrors = (obj: any): string[] => {
+          if (!obj || typeof obj !== 'object') return [];
+          const msgs: string[] = [];
+          if (Array.isArray(obj._errors)) {
+            msgs.push(...obj._errors.filter((m: any) => typeof m === 'string'));
+          }
+          for (const [k, v] of Object.entries(obj)) {
+            if (k !== '_errors' && v && typeof v === 'object') {
+              const sub = flattenErrors(v);
+              if (sub.length > 0) msgs.push(`${k}: ${sub.join(', ')}`);
+            }
+          }
+          return msgs;
+        };
+        const formatted = flattenErrors(err.error);
+        if (formatted.length > 0) {
+          errorMessage = formatted[0];
+        }
       }
       if (err.code) {
         errorCode = err.code;
