@@ -143,33 +143,47 @@ export function CallbackBanner({ introActive, consentResolved = true, onVisibili
     }
 
     setLoading(true);
-    try {
-      const res = await fetch(`${API_URL}/api/leads/instant-callback`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          name: trimmedName,
-          phone: cleanPhone,
-          sourceUrl: typeof window !== 'undefined' ? window.location.href : '',
-        }),
-      });
+    const payload = JSON.stringify({
+      name: trimmedName,
+      phone: cleanPhone,
+      sourceUrl: typeof window !== 'undefined' ? window.location.href : '',
+    });
 
-      const data = await res.json();
+    // Fire request with keepalive so it completes reliably in the background
+    const apiPromise = fetch(`${API_URL}/api/leads/instant-callback`, {
+      method: 'POST',
+      keepalive: true,
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: payload,
+    }).then(async (res) => {
+      const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
         throw new Error(data.error || 'Failed to submit callback request.');
       }
+      return { status: 'ok' as const };
+    });
+
+    // Cap visible wait at 4 seconds so customers never wait on email/server processing
+    const capTimerPromise = new Promise<{ status: 'capped' }>((resolve) => {
+      setTimeout(() => resolve({ status: 'capped' }), 4000);
+    });
+    // Prevent unhandled rejection warning if apiPromise settles after the 4s cap
+    apiPromise.catch(() => {});
+
+    try {
+      await Promise.race([apiPromise, capTimerPromise]);
 
       setSubmitted(true);
       try {
         localStorage.setItem('gstbro_callback_submitted', '1');
       } catch {}
 
-      // Auto dismiss after 4 seconds celebration
+      // Auto dismiss after 3.5 seconds celebration
       setTimeout(() => {
         setVisible(false);
-      }, 4000);
+      }, 3500);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Submission failed. Please try again.';
       setErrorMessage(msg);
