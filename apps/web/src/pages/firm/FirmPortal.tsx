@@ -1921,7 +1921,7 @@ export function FirmPortal() {
   const brandColor = firm?.brand_color || '#2563eb';
 
   return (
-    <div className="min-h-screen bg-[#070b14] text-slate-100 flex flex-col font-sans selection:bg-blue-600 selection:text-white">
+    <div className="min-h-screen bg-[#070b14] text-slate-100 flex flex-col font-sans overflow-x-hidden selection:bg-blue-600 selection:text-white">
       {/* 1. TOP WHITE-LABEL COMMAND BAR */}
       <header className="sticky top-0 z-40 bg-slate-950/95 backdrop-blur-xl border-b border-slate-800/80 px-3 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-3 shadow-2xl">
         <div className="flex items-center gap-3 min-w-0">
@@ -2120,7 +2120,38 @@ export function FirmPortal() {
         </aside>
 
         {/* 3. MAIN WORKSPACE VIEWPORT */}
-        <main className="flex-1 min-w-0 p-3 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-5 sm:space-y-6 pb-24 md:pb-10">
+        <main className="flex-1 min-w-0 p-3 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-4 sm:space-y-6 pb-24 md:pb-10">
+          {isFirmAdmin && (
+            <div className="flex md:hidden items-center gap-2 overflow-x-auto scrollbar-none pb-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setModalError(null);
+                  setShowInviteStaffModal(true);
+                }}
+                className="px-3.5 py-2 rounded-xl bg-blue-600/20 text-blue-300 border border-blue-500/30 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                + Invite Staff
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setModalError(null);
+                  setShowNewClientModal(true);
+                }}
+                className="px-3.5 py-2 rounded-xl bg-emerald-600/20 text-emerald-300 border border-emerald-500/30 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                + New Client
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('settings')}
+                className="px-3.5 py-2 rounded-xl bg-slate-800/80 text-slate-200 border border-slate-700 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Branding &amp; Roles
+              </button>
+            </div>
+          )}
         {/* ========================================================================= */}
         {/* TAB 1: PRACTICE COMMAND CENTER (OVERVIEW)                                 */}
         {/* ========================================================================= */}
@@ -2375,7 +2406,7 @@ export function FirmPortal() {
                     Open Board &rarr;
                   </button>
                 </div>
-                <div className="grid grid-cols-4 gap-2 text-center">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
                   {[
                     { key: 'DATA_COLLECTION', label: 'Data Pending', color: 'text-amber-300 bg-amber-500/10 border-amber-500/20' },
                     { key: 'RECON_IN_PROGRESS', label: '2B Recon', color: 'text-blue-300 bg-blue-500/10 border-blue-500/20' },
@@ -4407,7 +4438,7 @@ export function FirmPortal() {
                     </div>
                   )}
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-semibold text-slate-300 mb-1">
                         Google Drive Folder URL or ID *
@@ -4543,7 +4574,7 @@ export function FirmPortal() {
         {activeTab === 'settings' && (
           <div className="space-y-8">
             {/* 1. White-label Firm Profile */}
-            <form onSubmit={handleSaveFirmSettings} className="p-6 rounded-2xl bg-slate-950 border border-slate-800 space-y-6">
+            <form onSubmit={handleSaveFirmSettings} className="p-4 sm:p-6 rounded-2xl bg-slate-950 border border-slate-800 space-y-5 sm:space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div>
                   <h2 className="text-lg font-bold text-white">Firm White-Label Branding &amp; Profile</h2>
@@ -4784,7 +4815,7 @@ export function FirmPortal() {
             </form>
 
             {/* 2. Granular Dynamic Role Permissions Manager (5-Level Hierarchy) */}
-            <div className="p-6 rounded-2xl bg-slate-950 border border-slate-800 space-y-6">
+            <div className="p-4 sm:p-6 rounded-2xl bg-slate-950 border border-slate-800 space-y-5 sm:space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-lg font-bold text-white">🛡️ Role Permissions Manager (5-Level Hierarchy)</h2>
@@ -5135,7 +5166,7 @@ export function FirmPortal() {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">Category</label>
                   <select
@@ -5167,7 +5198,7 @@ export function FirmPortal() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">Assign to Article</label>
                   <select
@@ -5273,7 +5304,7 @@ export function FirmPortal() {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">Contact Person Name</label>
                   <input
@@ -5298,7 +5329,7 @@ export function FirmPortal() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">Email</label>
                   <input
@@ -5608,7 +5639,7 @@ export function FirmPortal() {
             </div>
 
             <div className="space-y-3.5 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-300 mb-1">Partner Full Name *</label>
                   <input
@@ -5633,7 +5664,7 @@ export function FirmPortal() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-300 mb-1">Mobile / WhatsApp Number</label>
                   <input
@@ -5788,7 +5819,7 @@ export function FirmPortal() {
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">Role / Designation</label>
                   <select
@@ -6067,7 +6098,7 @@ export function FirmPortal() {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">Designation</label>
                   <input
@@ -6176,7 +6207,7 @@ export function FirmPortal() {
                 </select>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-300 mb-1">Milestone Category *</label>
                   <select
@@ -6215,7 +6246,7 @@ export function FirmPortal() {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-300 mb-1">Contact Person</label>
                   <input
