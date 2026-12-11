@@ -113,7 +113,7 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
     // 1. Get Firm Profile (For CA and team members)
     firmScope.get('/api/firm/profile', async (request, reply) => {
       const firmId = request.user.firm_id!;
-      const { data: firm, error } = await supabase
+      let { data: firm, error } = await supabase
         .from('firms')
         .select(`
           id, name, slug, email, phone, gstin, address, branding, status, 
@@ -122,10 +122,31 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
         .eq('id', firmId)
         .single();
 
+      if (error && /column|schema cache/i.test(error.message)) {
+        const fallback = await supabase
+          .from('firms')
+          .select('id, name, slug, email, phone, gstin, address, branding, status, created_at')
+          .eq('id', firmId)
+          .single();
+        firm = fallback.data as any;
+        error = fallback.error;
+      }
+
       if (error || !firm) {
         return reply.status(404).send({ error: 'Firm profile not found' });
       }
-      return reply.send({ firm });
+
+      const b = (firm.branding && typeof firm.branding === 'object' ? firm.branding : {}) as Record<string, any>;
+      const mergedFirm = {
+        ...firm,
+        logo_url: (firm as any).logo_url ?? b.logo_url ?? null,
+        frn_number: (firm as any).frn_number ?? b.frn_number ?? null,
+        membership_number: (firm as any).membership_number ?? b.membership_number ?? null,
+        stamp_signature_url: (firm as any).stamp_signature_url ?? b.stamp_signature_url ?? null,
+        letterhead_url: (firm as any).letterhead_url ?? b.letterhead_url ?? null,
+        brand_color: (firm as any).brand_color ?? b.brand_color ?? '#2563eb',
+      };
+      return reply.send({ firm: mergedFirm });
     });
 
     // 2. Update Firm Profile (Firm Owner / Admin only)
@@ -154,25 +175,44 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
       }
 
       const raw = parsed.data;
-      const updatePayload: Record<string, any> = {
+      const { data: currentFirm } = await supabase
+        .from('firms')
+        .select('branding')
+        .eq('id', firmId)
+        .maybeSingle();
+
+      const mergedBranding: Record<string, any> = {
+        ...(currentFirm?.branding && typeof currentFirm.branding === 'object' ? currentFirm.branding : {}),
+        ...(raw.branding || {}),
+      };
+      if (raw.logo_url !== undefined) mergedBranding.logo_url = raw.logo_url ? raw.logo_url.trim() : null;
+      if (raw.frn_number !== undefined) mergedBranding.frn_number = raw.frn_number ? raw.frn_number.trim() : null;
+      if (raw.membership_number !== undefined) mergedBranding.membership_number = raw.membership_number ? raw.membership_number.trim() : null;
+      if (raw.stamp_signature_url !== undefined) mergedBranding.stamp_signature_url = raw.stamp_signature_url ? raw.stamp_signature_url.trim() : null;
+      if (raw.letterhead_url !== undefined) mergedBranding.letterhead_url = raw.letterhead_url ? raw.letterhead_url.trim() : null;
+      if (raw.brand_color !== undefined) mergedBranding.brand_color = raw.brand_color ? raw.brand_color.trim() : '#2563eb';
+
+      const basePayload: Record<string, any> = {
+        branding: mergedBranding,
         updated_at: new Date().toISOString(),
       };
-      if (raw.name && raw.name.trim().length >= 2) updatePayload.name = raw.name.trim();
-      if (raw.email !== undefined) updatePayload.email = raw.email ? raw.email.trim() : null;
-      if (raw.phone !== undefined) updatePayload.phone = raw.phone ? raw.phone.trim() : null;
-      if (raw.gstin !== undefined) updatePayload.gstin = raw.gstin ? raw.gstin.trim().toUpperCase() : null;
-      if (raw.address !== undefined) updatePayload.address = raw.address ? raw.address.trim() : null;
-      if (raw.branding !== undefined) updatePayload.branding = raw.branding;
-      if (raw.logo_url !== undefined) updatePayload.logo_url = raw.logo_url ? raw.logo_url.trim() : null;
-      if (raw.frn_number !== undefined) updatePayload.frn_number = raw.frn_number ? raw.frn_number.trim() : null;
-      if (raw.membership_number !== undefined) updatePayload.membership_number = raw.membership_number ? raw.membership_number.trim() : null;
-      if (raw.stamp_signature_url !== undefined) updatePayload.stamp_signature_url = raw.stamp_signature_url ? raw.stamp_signature_url.trim() : null;
-      if (raw.letterhead_url !== undefined) updatePayload.letterhead_url = raw.letterhead_url ? raw.letterhead_url.trim() : null;
-      if (raw.brand_color !== undefined) updatePayload.brand_color = raw.brand_color ? raw.brand_color.trim() : '#2563eb';
+      if (raw.name && raw.name.trim().length >= 2) basePayload.name = raw.name.trim();
+      if (raw.email) basePayload.email = raw.email.trim();
+      if (raw.phone !== undefined) basePayload.phone = raw.phone ? raw.phone.trim() : null;
+      if (raw.gstin !== undefined) basePayload.gstin = raw.gstin ? raw.gstin.trim().toUpperCase() : null;
+      if (raw.address !== undefined) basePayload.address = raw.address ? raw.address.trim() : null;
 
-      const { data, error } = await supabase
+      const extendedPayload: Record<string, any> = { ...basePayload };
+      if (raw.logo_url !== undefined) extendedPayload.logo_url = mergedBranding.logo_url;
+      if (raw.frn_number !== undefined) extendedPayload.frn_number = mergedBranding.frn_number;
+      if (raw.membership_number !== undefined) extendedPayload.membership_number = mergedBranding.membership_number;
+      if (raw.stamp_signature_url !== undefined) extendedPayload.stamp_signature_url = mergedBranding.stamp_signature_url;
+      if (raw.letterhead_url !== undefined) extendedPayload.letterhead_url = mergedBranding.letterhead_url;
+      if (raw.brand_color !== undefined) extendedPayload.brand_color = mergedBranding.brand_color;
+
+      let { data, error } = await supabase
         .from('firms')
-        .update(updatePayload)
+        .update(extendedPayload)
         .eq('id', firmId)
         .select(`
           id, name, slug, email, phone, gstin, address, branding, status,
@@ -180,10 +220,34 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
         `)
         .single();
 
-      if (error) {
-        return reply.status(500).send({ error: error.message });
+      if (error && /column|schema cache/i.test(error.message)) {
+        const fallback = await supabase
+          .from('firms')
+          .update(basePayload)
+          .eq('id', firmId)
+          .select('id, name, slug, email, phone, gstin, address, branding, status')
+          .single();
+        data = fallback.data as any;
+        error = fallback.error;
       }
-      return reply.send({ success: true, firm: data });
+
+      if (error || !data) {
+        return reply.status(500).send({ error: error?.message || 'Failed to update firm profile' });
+      }
+
+      const b = (data.branding && typeof data.branding === 'object' ? data.branding : {}) as Record<string, any>;
+      return reply.send({
+        success: true,
+        firm: {
+          ...data,
+          logo_url: (data as any).logo_url ?? b.logo_url ?? null,
+          frn_number: (data as any).frn_number ?? b.frn_number ?? null,
+          membership_number: (data as any).membership_number ?? b.membership_number ?? null,
+          stamp_signature_url: (data as any).stamp_signature_url ?? b.stamp_signature_url ?? null,
+          letterhead_url: (data as any).letterhead_url ?? b.letterhead_url ?? null,
+          brand_color: (data as any).brand_color ?? b.brand_color ?? '#2563eb',
+        },
+      });
     });
 
     // ==========================================
@@ -1525,15 +1589,29 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
       const firmId = request.user.firm_id!;
       const { data: firm, error } = await supabase
         .from('firms')
-        .select('permissions')
+        .select('permissions, branding')
         .eq('id', firmId)
         .single();
+
+      if (error && /column|schema cache/i.test(error.message)) {
+        const fallback = await supabase
+          .from('firms')
+          .select('branding')
+          .eq('id', firmId)
+          .single();
+        if (fallback.error || !fallback.data) {
+          return reply.status(500).send({ error: 'Failed to load permissions' });
+        }
+        const b = (fallback.data.branding && typeof fallback.data.branding === 'object' ? fallback.data.branding : {}) as Record<string, any>;
+        return reply.send({ permissions: b.role_permissions || {} });
+      }
 
       if (error || !firm) {
         return reply.status(500).send({ error: 'Failed to load permissions' });
       }
 
-      return reply.send({ permissions: firm.permissions || {} });
+      const b = (firm.branding && typeof firm.branding === 'object' ? firm.branding : {}) as Record<string, any>;
+      return reply.send({ permissions: firm.permissions || b.role_permissions || {} });
     });
 
     // 26. Update Firm Role Permissions (Partner / Admin Only)
@@ -1548,7 +1626,7 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
         return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid permissions matrix' });
       }
 
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from('firms')
         .update({
           permissions: parsed.data.permissions,
@@ -1558,10 +1636,32 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
         .select('permissions')
         .single();
 
+      if (error && /column|schema cache/i.test(error.message)) {
+        const { data: currentFirm } = await supabase
+          .from('firms')
+          .select('branding')
+          .eq('id', firmId)
+          .maybeSingle();
+        const nextBranding = {
+          ...(currentFirm?.branding && typeof currentFirm.branding === 'object' ? currentFirm.branding : {}),
+          role_permissions: parsed.data.permissions,
+        };
+        const fallback = await supabase
+          .from('firms')
+          .update({ branding: nextBranding, updated_at: new Date().toISOString() })
+          .eq('id', firmId)
+          .select('branding')
+          .single();
+        if (fallback.error) {
+          return reply.status(500).send({ error: fallback.error.message });
+        }
+        return reply.send({ success: true, permissions: parsed.data.permissions });
+      }
+
       if (error) {
         return reply.status(500).send({ error: error.message });
       }
-      return reply.send({ success: true, permissions: data.permissions });
+      return reply.send({ success: true, permissions: data?.permissions ?? parsed.data.permissions });
     });
 
     // ==========================================
