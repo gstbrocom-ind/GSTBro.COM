@@ -585,8 +585,10 @@ export function FirmPortal() {
     setTimeout(() => setActionNotice(null), 5000);
   };
 
-  // 1. Initial Load of all Firm data
+  // 1. Initial Load of all Firm data (fault-tolerant so one failing endpoint never blanks the dashboard)
+  const [loadWarning, setLoadWarning] = useState<string | null>(null);
   const loadFirmData = async () => {
+    setLoadWarning(null);
     try {
       const [
         profileRes,
@@ -603,13 +605,16 @@ export function FirmPortal() {
         todosRes,
         groupsRes,
       ] = await Promise.all([
-        apiFetch<{ firm: FirmProfile }>('/api/firm/profile'),
-        apiFetch<{ tasks: FirmTask[] }>('/api/firm/tasks'),
-        apiFetch<{ clients: FirmClient[] }>('/api/firm/clients'),
-        apiFetch<{ team: TeamMember[] }>('/api/firm/team'),
-        apiFetch<{ dueDates: DueDateItem[] }>('/api/firm/due-dates'),
-        apiFetch<{ tokens: DscToken[] }>('/api/firm/dsc-tokens'),
-        apiFetch<{ rules: RecurringRule[] }>('/api/firm/tasks/recurring-rules'),
+        apiFetch<{ firm: FirmProfile | null }>('/api/firm/profile').catch((e) => {
+          setLoadWarning(e?.message || 'Unable to load firm profile');
+          return { firm: null };
+        }),
+        apiFetch<{ tasks: FirmTask[] }>('/api/firm/tasks').catch(() => ({ tasks: [] })),
+        apiFetch<{ clients: FirmClient[] }>('/api/firm/clients').catch(() => ({ clients: [] })),
+        apiFetch<{ team: TeamMember[] }>('/api/firm/team').catch(() => ({ team: [] })),
+        apiFetch<{ dueDates: DueDateItem[] }>('/api/firm/due-dates').catch(() => ({ dueDates: [] })),
+        apiFetch<{ tokens: DscToken[] }>('/api/firm/dsc-tokens').catch(() => ({ tokens: [] })),
+        apiFetch<{ rules: RecurringRule[] }>('/api/firm/tasks/recurring-rules').catch(() => ({ rules: [] })),
         apiFetch<{
           driveConfig: any;
           platformServiceAccountEmail?: string | null;
@@ -622,19 +627,21 @@ export function FirmPortal() {
         apiFetch<{ groups: FirmChatGroup[] }>('/api/firm/groups').catch(() => ({ groups: [] })),
       ]);
 
-      setFirm(profileRes.firm);
-      setSettingsForm({
-        name: profileRes.firm.name || '',
-        email: profileRes.firm.email || '',
-        phone: profileRes.firm.phone || '',
-        gstin: profileRes.firm.gstin || '',
-        address: profileRes.firm.address || '',
-        logo_url: profileRes.firm.logo_url || '',
-        frn_number: profileRes.firm.frn_number || '',
-        membership_number: profileRes.firm.membership_number || '',
-        stamp_signature_url: profileRes.firm.stamp_signature_url || '',
-        brand_color: profileRes.firm.brand_color || '#2563eb',
-      });
+      if (profileRes?.firm) {
+        setFirm(profileRes.firm);
+        setSettingsForm({
+          name: profileRes.firm.name || '',
+          email: profileRes.firm.email || '',
+          phone: profileRes.firm.phone || '',
+          gstin: profileRes.firm.gstin || '',
+          address: profileRes.firm.address || '',
+          logo_url: profileRes.firm.logo_url || '',
+          frn_number: profileRes.firm.frn_number || '',
+          membership_number: profileRes.firm.membership_number || '',
+          stamp_signature_url: profileRes.firm.stamp_signature_url || '',
+          brand_color: profileRes.firm.brand_color || '#2563eb',
+        });
+      }
 
       if (permRes.permissions && Object.keys(permRes.permissions).length > 0) {
         setRolePermissions(permRes.permissions);
@@ -1815,19 +1822,19 @@ export function FirmPortal() {
   const brandColor = firm?.brand_color || '#2563eb';
 
   return (
-    <div className="min-h-screen bg-slate-900 text-slate-100 flex flex-col font-sans selection:bg-blue-600 selection:text-white">
-      {/* 1. TOP WHITE-LABEL BRANDING NAVBAR */}
-      <header className="sticky top-0 z-40 bg-slate-950/90 backdrop-blur-md border-b border-slate-800 px-3 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-2 shadow-xl">
-        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+    <div className="min-h-screen bg-[#070b14] text-slate-100 flex flex-col font-sans selection:bg-blue-600 selection:text-white">
+      {/* 1. TOP WHITE-LABEL COMMAND BAR */}
+      <header className="sticky top-0 z-40 bg-slate-950/95 backdrop-blur-xl border-b border-slate-800/80 px-3 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-3 shadow-2xl">
+        <div className="flex items-center gap-3 min-w-0">
           {firm?.logo_url ? (
             <img
               src={firm.logo_url}
               alt={firm.name}
-              className="w-8 h-8 sm:w-10 sm:h-10 object-contain rounded-xl bg-white/10 p-1 border border-slate-700 shadow shrink-0"
+              className="w-9 h-9 sm:w-10 sm:h-10 object-contain rounded-xl bg-white/10 p-1 border border-slate-700/80 shadow shrink-0"
             />
           ) : (
             <div
-              className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center font-black text-sm sm:text-lg text-white shadow-lg shrink-0"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center font-black text-sm sm:text-base text-white shadow-lg shrink-0 ring-1 ring-white/15"
               style={{ backgroundColor: brandColor }}
             >
               {firm?.name ? firm.name.substring(0, 2).toUpperCase() : 'CA'}
@@ -1835,27 +1842,55 @@ export function FirmPortal() {
           )}
 
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-              <h1 className="font-bold text-sm sm:text-lg text-white tracking-tight truncate max-w-[130px] xs:max-w-[200px] sm:max-w-none">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="font-extrabold text-sm sm:text-base text-white tracking-tight truncate max-w-[160px] sm:max-w-none">
                 {firm?.name || 'Chartered Accountants Practice'}
               </h1>
-              <span className="text-[9px] sm:text-[10px] font-extrabold uppercase px-1.5 sm:px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/20 whitespace-nowrap">
-                {isStaff ? 'Article Desk' : 'CA Suite'}
+              <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-300 border border-blue-500/30 whitespace-nowrap">
+                {isStaff ? 'Article Desk' : 'CA Practice Suite'}
               </span>
             </div>
-            <div className="flex items-center gap-2 text-[10px] sm:text-xs text-slate-400 truncate">
-              {firm?.frn_number && <span>ICAI FRN: <strong className="text-slate-300">{firm.frn_number}</strong></span>}
+            <div className="flex items-center gap-2 text-[11px] text-slate-400 truncate">
+              {firm?.frn_number && <span>ICAI FRN: <strong className="text-slate-200">{firm.frn_number}</strong></span>}
               {firm?.frn_number && firm?.membership_number && <span>•</span>}
-              {firm?.membership_number && <span>M.No: <strong className="text-slate-300">{firm.membership_number}</strong></span>}
+              {firm?.membership_number && <span>M.No: <strong className="text-slate-200">{firm.membership_number}</strong></span>}
+              {!firm?.frn_number && !firm?.membership_number && (
+                <span className="text-slate-500">Multi-Tenant GST &amp; ICAI Compliance Workspace</span>
+              )}
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          <div className="hidden md:flex items-center gap-2 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-xl text-xs">
+        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+          {isFirmAdmin && (
+            <div className="hidden lg:flex items-center gap-2 mr-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setModalError(null);
+                  setShowInviteStaffModal(true);
+                }}
+                className="px-3 py-1.5 rounded-xl bg-blue-600/15 hover:bg-blue-600/25 text-blue-300 border border-blue-500/30 text-xs font-bold transition cursor-pointer"
+              >
+                + Invite Staff
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setModalError(null);
+                  setShowNewClientModal(true);
+                }}
+                className="px-3 py-1.5 rounded-xl bg-emerald-600/15 hover:bg-emerald-600/25 text-emerald-300 border border-emerald-500/30 text-xs font-bold transition cursor-pointer"
+              >
+                + New Client
+              </button>
+            </div>
+          )}
+
+          <div className="hidden md:flex items-center gap-2 bg-slate-900/90 border border-slate-800 px-3 py-1.5 rounded-xl text-xs">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span className="text-slate-300 font-medium truncate max-w-[120px]">{user?.name}</span>
-            <span className="text-slate-500">
+            <span className="text-slate-200 font-semibold truncate max-w-[130px]">{user?.name}</span>
+            <span className="text-slate-400 text-[11px]">
               ({user?.role === 'FIRM_OWNER' ? 'Firm Owner' : user?.role === 'FIRM_PARTNER' ? 'CA Partner' : user?.firm_role === 'FIRM_MANAGER' ? 'Manager' : 'Article'})
             </span>
           </div>
@@ -1866,79 +1901,127 @@ export function FirmPortal() {
               logout();
               navigate('/login');
             }}
-            className="text-xs font-semibold px-2.5 sm:px-3 py-1.5 rounded-xl bg-red-500/10 text-red-400 hover:bg-red-500/20 border border-red-500/20 transition cursor-pointer shrink-0"
+            className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-rose-500/10 text-rose-300 hover:bg-rose-500/20 border border-rose-500/25 transition cursor-pointer shrink-0"
           >
             Logout
           </button>
         </div>
       </header>
 
-      {/* ACTION BANNER NOTIFICATION */}
+      {/* ACTION BANNER / LOAD WARNING */}
       {actionNotice && (
-        <div className="bg-emerald-500/20 border-b border-emerald-500/30 text-emerald-300 px-6 py-2.5 text-xs font-semibold flex items-center justify-between animate-fadeIn">
+        <div className="bg-emerald-500/15 border-b border-emerald-500/30 text-emerald-300 px-6 py-2.5 text-xs font-semibold flex items-center justify-between">
           <span>✓ {actionNotice}</span>
-          <button onClick={() => setActionNotice(null)} className="text-emerald-400 hover:text-white font-bold ml-4">
+          <button onClick={() => setActionNotice(null)} className="text-emerald-400 hover:text-white font-bold ml-4 cursor-pointer">
             ✕
           </button>
         </div>
       )}
+      {loadWarning && (
+        <div className="bg-amber-500/10 border-b border-amber-500/30 text-amber-300 px-6 py-2 text-xs font-medium flex items-center justify-between">
+          <span>⚠️ Some practice data could not be loaded ({loadWarning}).</span>
+          <button
+            onClick={() => loadFirmData()}
+            className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 font-bold cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
-      {/* 2. SUB-NAVIGATION BAR (INSTITUTIONAL DESKTOP TABS & MOBILE BOTTOM BAR) */}
-      <nav className="bg-slate-950/80 border-b border-slate-800 px-3 sm:px-6 overflow-x-auto scrollbar-none flex gap-1 -webkit-overflow-scrolling-touch py-1.5">
-        {(isStaff
-          ? [
-              { key: 'overview', label: 'My Desk', icon: OverviewSvg },
-              { key: 'pipeline', label: 'GST Pipeline', icon: PipelineSvg },
-              { key: 'tasks', label: 'My Tasks', icon: TasksCheckSvg, badge: tasks.length ? `${tasks.length}` : undefined },
-              { key: 'clients', label: 'My Clients', icon: UsersGroupSvg, badge: `${clients.length}` },
-              { key: 'invoices', label: 'Invoices', icon: ReceiptTaxSvg },
-              { key: 'milestones', label: 'Milestones', icon: AwardRibbonSvg, badge: todayCelebrations.length > 0 ? `${todayCelebrations.length}` : undefined },
-              { key: 'messages', label: 'Messages', icon: ChatDotsSvg },
-              { key: 'due-dates', label: 'Deadlines', icon: CalendarAlertSvg },
-            ]
-          : [
-              { key: 'overview', label: 'Command Center', icon: OverviewSvg },
-              { key: 'pipeline', label: 'GST Pipeline', icon: PipelineSvg },
-              { key: 'tasks', label: 'Tasks', icon: TasksCheckSvg, badge: tasks.length ? `${tasks.length}` : undefined },
-              { key: 'clients', label: 'Client Roster', icon: UsersGroupSvg, badge: `${clients.length}` },
-              { key: 'invoices', label: 'Invoices', icon: ReceiptTaxSvg },
-              { key: 'milestones', label: 'Milestones', icon: AwardRibbonSvg, badge: todayCelebrations.length > 0 ? `${todayCelebrations.length}` : undefined },
-              { key: 'messages', label: 'Messages', icon: ChatDotsSvg, badge: chatGroups.length ? `${chatGroups.length}` : undefined },
-              { key: 'team', label: 'Team / Articles', icon: UserTeamSvg, badge: `${team.length}` },
-              { key: 'due-dates', label: 'Deadlines', icon: CalendarAlertSvg },
-              { key: 'dsc', label: 'DSC Vault', icon: VaultLockSvg, badge: expiringDscCount > 0 ? `${expiringDscCount}` : undefined },
-              { key: 'drive', label: 'Drive Sync', icon: FolderCloudSvg },
-              { key: 'settings', label: 'Branding & Roles', icon: SettingsSliderSvg },
-            ]
-        ).map((tab) => {
-          const isActive = activeTab === tab.key;
-          const Icon = tab.icon;
-          return (
-            <button
-              key={tab.key}
-              onClick={() => setActiveTab(tab.key as any)}
-              className={`py-2 px-3 text-xs font-semibold rounded-xl transition whitespace-nowrap flex items-center gap-2 cursor-pointer touch-target ${
-                isActive
-                  ? 'bg-blue-600/15 text-blue-400 border border-blue-500/30'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900 border border-transparent'
-              }`}
-            >
-              <Icon className="w-4 h-4 shrink-0" />
-              <span>{tab.label}</span>
-              {tab.badge && (
-                <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
-                  isActive ? 'bg-blue-500/30 text-blue-300' : 'bg-slate-800 text-slate-400'
-                }`}>
-                  {tab.badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </nav>
+      {/* 2. WORKSPACE SHELL: INSTITUTIONAL LEFT SIDEBAR (DESKTOP) + MAIN CONTENT */}
+      <div className="flex-1 flex min-h-0">
+        <aside className="hidden md:flex w-64 shrink-0 flex-col bg-slate-950/90 border-r border-slate-800/80 p-3.5 space-y-5 overflow-y-auto">
+          {(isStaff
+            ? [
+                {
+                  group: 'My Workspace',
+                  items: [
+                    { key: 'overview', label: 'My Desk', icon: OverviewSvg },
+                    { key: 'pipeline', label: 'GST Pipeline', icon: PipelineSvg },
+                    { key: 'tasks', label: 'My Tasks', icon: TasksCheckSvg, badge: tasks.length ? `${tasks.length}` : undefined },
+                    { key: 'due-dates', label: 'Deadlines', icon: CalendarAlertSvg },
+                  ],
+                },
+                {
+                  group: 'Clients & Comms',
+                  items: [
+                    { key: 'clients', label: 'My Clients', icon: UsersGroupSvg, badge: `${clients.length}` },
+                    { key: 'invoices', label: 'Invoices', icon: ReceiptTaxSvg },
+                    { key: 'milestones', label: 'Milestones', icon: AwardRibbonSvg, badge: todayCelebrations.length > 0 ? `${todayCelebrations.length}` : undefined },
+                    { key: 'messages', label: 'Messages', icon: ChatDotsSvg },
+                  ],
+                },
+              ]
+            : [
+                {
+                  group: 'Practice Core',
+                  items: [
+                    { key: 'overview', label: 'Command Center', icon: OverviewSvg },
+                    { key: 'pipeline', label: 'GST Pipeline', icon: PipelineSvg },
+                    { key: 'tasks', label: 'Tasks', icon: TasksCheckSvg, badge: tasks.length ? `${tasks.length}` : undefined },
+                    { key: 'due-dates', label: 'Deadlines', icon: CalendarAlertSvg },
+                  ],
+                },
+                {
+                  group: 'Clients & Billing',
+                  items: [
+                    { key: 'clients', label: 'Client Roster', icon: UsersGroupSvg, badge: `${clients.length}` },
+                    { key: 'invoices', label: 'Invoices', icon: ReceiptTaxSvg },
+                    { key: 'milestones', label: 'Milestones', icon: AwardRibbonSvg, badge: todayCelebrations.length > 0 ? `${todayCelebrations.length}` : undefined },
+                    { key: 'messages', label: 'Messages', icon: ChatDotsSvg, badge: chatGroups.length ? `${chatGroups.length}` : undefined },
+                  ],
+                },
+                {
+                  group: 'Team & Governance',
+                  items: [
+                    { key: 'team', label: 'Team / Articles', icon: UserTeamSvg, badge: `${team.length}` },
+                    { key: 'dsc', label: 'DSC Vault', icon: VaultLockSvg, badge: expiringDscCount > 0 ? `${expiringDscCount}` : undefined },
+                    { key: 'drive', label: 'Drive Sync', icon: FolderCloudSvg },
+                    { key: 'settings', label: 'Branding & Roles', icon: SettingsSliderSvg },
+                  ],
+                },
+              ]
+          ).map((section) => (
+            <div key={section.group} className="space-y-1">
+              <div className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                {section.group}
+              </div>
+              {section.items.map((tab) => {
+                const isActive = activeTab === tab.key;
+                const Icon = tab.icon;
+                return (
+                  <button
+                    key={tab.key}
+                    onClick={() => setActiveTab(tab.key as any)}
+                    className={`w-full py-2.5 px-3 text-xs font-semibold rounded-xl transition flex items-center justify-between gap-2 cursor-pointer ${
+                      isActive
+                        ? 'bg-blue-600/15 text-blue-300 border border-blue-500/30 shadow-sm'
+                        : 'text-slate-400 hover:text-slate-100 hover:bg-slate-900/90 border border-transparent'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span className="truncate">{tab.label}</span>
+                    </span>
+                    {tab.badge && (
+                      <span
+                        className={`text-[10px] px-2 py-0.5 rounded-full font-bold shrink-0 ${
+                          isActive ? 'bg-blue-500/30 text-blue-200' : 'bg-slate-800 text-slate-400'
+                        }`}
+                      >
+                        {tab.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </aside>
 
-      {/* 3. MAIN WORKSPACE VIEWPORT */}
-      <main className="flex-1 p-3 sm:p-6 max-w-7xl w-full mx-auto space-y-5 sm:space-y-6 pb-24 md:pb-8">
+        {/* 3. MAIN WORKSPACE VIEWPORT */}
+        <main className="flex-1 min-w-0 p-3 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-5 sm:space-y-6 pb-24 md:pb-10">
         {/* ========================================================================= */}
         {/* TAB 1: PRACTICE COMMAND CENTER (OVERVIEW)                                 */}
         {/* ========================================================================= */}
@@ -4618,6 +4701,7 @@ export function FirmPortal() {
           </div>
         )}
       </main>
+      </div>
 
       {/* 4. MOBILE BOTTOM NAVIGATION BAR (FIXED FOR QUICK THUMB NAVIGATION) */}
       <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-slate-950/95 backdrop-blur-xl border-t border-slate-800 px-3 py-2 flex items-center justify-around shadow-2xl safe-area-pb">
