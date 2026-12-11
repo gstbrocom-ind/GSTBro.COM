@@ -473,7 +473,29 @@ export function FirmPortal() {
   });
   const [copiedFirmCode, setCopiedFirmCode] = useState<string | null>(null);
 
-  const isStaff = user?.role === 'FIRM_STAFF' || user?.firm_role === 'FIRM_STAFF';
+  const isFirmAdmin =
+    user?.role === 'FIRM_OWNER' ||
+    user?.role === 'FIRM_PARTNER' ||
+    user?.firm_role === 'FIRM_OWNER' ||
+    user?.firm_role === 'FIRM_PARTNER' ||
+    user?.role === 'ADMIN' ||
+    user?.role === 'SUPER_ADMIN';
+  const isManager = !isFirmAdmin && user?.firm_role === 'FIRM_MANAGER';
+  const isStaff = !isFirmAdmin && !isManager;
+
+  const hasPermission = (permKey: string): boolean => {
+    if (isFirmAdmin) return true;
+    const roleKey = user?.firm_role === 'FIRM_MANAGER' ? 'FIRM_MANAGER' : 'FIRM_STAFF';
+    const val = rolePermissions?.[roleKey]?.[permKey];
+    if (typeof val === 'boolean') return val;
+    return roleKey === 'FIRM_MANAGER';
+  };
+
+  const [invitingStaff, setInvitingStaff] = useState(false);
+  const [savingBranding, setSavingBranding] = useState(false);
+  const [savingPermissions, setSavingPermissions] = useState(false);
+  const [brandingError, setBrandingError] = useState<string | null>(null);
+  const [permissionsError, setPermissionsError] = useState<string | null>(null);
 
   // Handover form state
   const [handoverForm, setHandoverForm] = useState({
@@ -1054,6 +1076,8 @@ export function FirmPortal() {
 
   // Save Role Permissions matrix
   const handleSavePermissions = async () => {
+    setSavingPermissions(true);
+    setPermissionsError(null);
     try {
       const res = await apiFetch<{ success: boolean; permissions: any }>('/api/firm/permissions', {
         method: 'PUT',
@@ -1063,7 +1087,9 @@ export function FirmPortal() {
         showNotification('Practice role permissions matrix updated successfully!');
       }
     } catch (err: any) {
-      alert(err.message || 'Failed to save permissions');
+      setPermissionsError(err?.message || 'Failed to save permissions');
+    } finally {
+      setSavingPermissions(false);
     }
   };
 
@@ -1298,6 +1324,7 @@ export function FirmPortal() {
   const handleInviteStaff = async (e: React.FormEvent) => {
     e.preventDefault();
     setModalError(null);
+    setInvitingStaff(true);
     try {
       const res = await apiFetch<{ success: boolean; member: TeamMember; temporaryPassword?: string }>('/api/firm/team/invite', {
         method: 'POST',
@@ -1336,6 +1363,29 @@ export function FirmPortal() {
       }
     } catch (err: any) {
       setModalError(err.message || 'Failed to add team member');
+    } finally {
+      setInvitingStaff(false);
+    }
+  };
+
+  const handleChangeMemberRole = async (memberId: string, nextFirmRole: 'FIRM_PARTNER' | 'FIRM_MANAGER' | 'FIRM_STAFF') => {
+    try {
+      const res = await apiFetch<{ success: boolean; member: Partial<TeamMember> }>(`/api/firm/team/${memberId}/role`, {
+        method: 'PATCH',
+        body: JSON.stringify({ firm_role: nextFirmRole }),
+      });
+      if (res.success && res.member) {
+        setTeam((prev) =>
+          prev.map((m) =>
+            m.id === memberId
+              ? { ...m, role: res.member.role || m.role, firm_role: res.member.firm_role || nextFirmRole }
+              : m
+          )
+        );
+        showNotification(`Updated role for ${res.member.name || 'team member'}!`);
+      }
+    } catch (err: any) {
+      alert(err?.message || 'Failed to update member role');
     }
   };
 
@@ -1702,6 +1752,8 @@ export function FirmPortal() {
   // Practice Profile Settings
   const handleSaveFirmSettings = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSavingBranding(true);
+    setBrandingError(null);
     try {
       const res = await apiFetch<{ success: boolean; firm: FirmProfile }>('/api/firm/profile', {
         method: 'PUT',
@@ -1712,7 +1764,9 @@ export function FirmPortal() {
         showNotification('Firm white-label branding and credentials updated successfully!');
       }
     } catch (err: any) {
-      alert(err.message || 'Failed to update firm settings');
+      setBrandingError(err?.message || 'Failed to update firm settings');
+    } finally {
+      setSavingBranding(false);
     }
   };
 
@@ -2778,7 +2832,7 @@ export function FirmPortal() {
                       <td className="py-3 px-4">
                         <select
                           value={client.assigned_staff_id || ''}
-                          disabled={isStaff}
+                          disabled={!hasPermission('allocate_clients')}
                           onChange={(e) => handleAssignStaff(client.id, e.target.value)}
                           className="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-200 disabled:opacity-50"
                         >
@@ -3768,39 +3822,61 @@ export function FirmPortal() {
                       </div>
                     )}
 
-                    <div className="pt-3 border-t border-slate-800 flex items-center justify-between">
-                      <span className="text-xs text-slate-400">Assigned Clients:</span>
-                      <div className="flex items-center gap-2">
-                        <span className="font-black text-sm text-white">{member.assignedClientsCount} Clients</span>
-                        {!isStaff && !isMemberOwner && member.id !== user?.id && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleResetUserPassword(
-                                  member.id,
-                                  member.name,
-                                  isMemberPartner ? 'CA Partner' : 'Team Member / Article',
-                                  member.phone
-                                )
-                              }
-                              className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-emerald-300 bg-slate-800 hover:bg-slate-700 border border-slate-700 transition flex items-center gap-1 cursor-pointer shadow-xs"
-                              title="Reset Login Password"
-                            >
-                              <span>🔑</span>
-                              <span>Reset</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteTeamMember(member.id, member.name)}
-                              className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-rose-300 bg-rose-950/60 hover:bg-rose-900 border border-rose-800/60 transition flex items-center gap-1 cursor-pointer shadow-xs"
-                              title={isMemberPartner ? 'Remove Partner from Firm' : 'Remove Team Member from Firm'}
-                            >
-                              <span>🗑️</span>
-                              <span>Remove</span>
-                            </button>
-                          </>
-                        )}
+                    <div className="pt-3 border-t border-slate-800 space-y-2.5">
+                      {isFirmAdmin && !isMemberOwner && member.id !== user?.id && (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] text-slate-400">Practice Role:</span>
+                          <select
+                            value={
+                              isMemberPartner
+                                ? 'FIRM_PARTNER'
+                                : member.firm_role === 'FIRM_MANAGER'
+                                ? 'FIRM_MANAGER'
+                                : 'FIRM_STAFF'
+                            }
+                            onChange={(e) => handleChangeMemberRole(member.id, e.target.value as any)}
+                            className="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-[11px] font-semibold text-white cursor-pointer"
+                          >
+                            <option value="FIRM_STAFF">Article Clerk</option>
+                            <option value="FIRM_MANAGER">Practice Manager</option>
+                            <option value="FIRM_PARTNER">CA Partner</option>
+                          </select>
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs text-slate-400">Assigned Clients:</span>
+                        <div className="flex items-center gap-2">
+                          <span className="font-black text-sm text-white">{member.assignedClientsCount} Clients</span>
+                          {isFirmAdmin && !isMemberOwner && member.id !== user?.id && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleResetUserPassword(
+                                    member.id,
+                                    member.name,
+                                    isMemberPartner ? 'CA Partner' : 'Team Member / Article',
+                                    member.phone
+                                  )
+                                }
+                                className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-emerald-300 bg-slate-800 hover:bg-slate-700 border border-slate-700 transition flex items-center gap-1 cursor-pointer shadow-xs"
+                                title="Reset Login Password"
+                              >
+                                <span>🔑</span>
+                                <span>Reset</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteTeamMember(member.id, member.name)}
+                                className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-rose-300 bg-rose-950/60 hover:bg-rose-900 border border-rose-800/60 transition flex items-center gap-1 cursor-pointer shadow-xs"
+                                title={isMemberPartner ? 'Remove Partner from Firm' : 'Remove Team Member from Firm'}
+                              >
+                                <span>🗑️</span>
+                                <span>Remove</span>
+                              </button>
+                            </>
+                          )}
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -4286,12 +4362,36 @@ export function FirmPortal() {
           <div className="space-y-8">
             {/* 1. White-label Firm Profile */}
             <form onSubmit={handleSaveFirmSettings} className="p-6 rounded-2xl bg-slate-950 border border-slate-800 space-y-6">
-              <div>
-                <h2 className="text-lg font-bold text-white">Firm White-Label Branding & Profile</h2>
-                <p className="text-xs text-slate-400">Customize your firm name, logo, ICAI registration numbers, and brand colors</p>
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-lg font-bold text-white">Firm White-Label Branding &amp; Profile</h2>
+                  <p className="text-xs text-slate-400">Customize your firm name, logo, ICAI registration numbers, contact details, and brand theme</p>
+                </div>
+                <div className="flex items-center gap-3 px-3 py-2 rounded-xl bg-slate-900 border border-slate-800">
+                  {settingsForm.logo_url ? (
+                    <img src={settingsForm.logo_url} alt="Firm Logo Preview" className="w-8 h-8 rounded-lg object-contain bg-white/10 p-0.5" />
+                  ) : (
+                    <div
+                      className="w-8 h-8 rounded-lg flex items-center justify-center font-black text-xs text-white"
+                      style={{ backgroundColor: settingsForm.brand_color || '#2563eb' }}
+                    >
+                      {(settingsForm.name || 'CA').slice(0, 2).toUpperCase()}
+                    </div>
+                  )}
+                  <div className="text-xs">
+                    <div className="font-bold text-white">{settingsForm.name || 'Practice Preview'}</div>
+                    <div className="text-[10px] text-slate-400">{settingsForm.frn_number ? `FRN: ${settingsForm.frn_number}` : 'White-Label Header'}</div>
+                  </div>
+                </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {brandingError && (
+                <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs font-medium">
+                  ⚠️ {brandingError}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">Practice Display Name</label>
                   <input
@@ -4307,6 +4407,7 @@ export function FirmPortal() {
                   <label className="block text-xs font-semibold text-slate-300 mb-1">ICAI Firm Reg Number (FRN)</label>
                   <input
                     type="text"
+                    placeholder="e.g. 012345S"
                     value={settingsForm.frn_number}
                     onChange={(e) => setSettingsForm({ ...settingsForm, frn_number: e.target.value })}
                     className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
@@ -4317,6 +4418,7 @@ export function FirmPortal() {
                   <label className="block text-xs font-semibold text-slate-300 mb-1">Partner Membership No (M.No)</label>
                   <input
                     type="text"
+                    placeholder="e.g. 543210"
                     value={settingsForm.membership_number}
                     onChange={(e) => setSettingsForm({ ...settingsForm, membership_number: e.target.value })}
                     className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
@@ -4324,11 +4426,85 @@ export function FirmPortal() {
                 </div>
 
                 <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Practice Email</label>
+                  <input
+                    type="email"
+                    placeholder="office@cafirm.in"
+                    value={settingsForm.email}
+                    onChange={(e) => setSettingsForm({ ...settingsForm, email: e.target.value })}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Office Phone</label>
+                  <input
+                    type="tel"
+                    placeholder="+91 98765 43210"
+                    value={settingsForm.phone}
+                    onChange={(e) => setSettingsForm({ ...settingsForm, phone: e.target.value })}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Firm GSTIN</label>
+                  <input
+                    type="text"
+                    placeholder="29ABCDE1234F1Z5"
+                    value={settingsForm.gstin}
+                    onChange={(e) => setSettingsForm({ ...settingsForm, gstin: e.target.value.toUpperCase() })}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
                   <label className="block text-xs font-semibold text-slate-300 mb-1">Firm Logo URL</label>
                   <input
-                    type="url"
+                    type="text"
+                    placeholder="https://.../logo.png"
                     value={settingsForm.logo_url}
                     onChange={(e) => setSettingsForm({ ...settingsForm, logo_url: e.target.value })}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Brand Accent Color</label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="color"
+                      value={settingsForm.brand_color || '#2563eb'}
+                      onChange={(e) => setSettingsForm({ ...settingsForm, brand_color: e.target.value })}
+                      className="h-9 w-12 rounded-lg bg-slate-900 border border-slate-700 cursor-pointer p-0.5"
+                    />
+                    <input
+                      type="text"
+                      value={settingsForm.brand_color || '#2563eb'}
+                      onChange={(e) => setSettingsForm({ ...settingsForm, brand_color: e.target.value })}
+                      className="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Office Address</label>
+                  <input
+                    type="text"
+                    placeholder="Registered ICAI office address"
+                    value={settingsForm.address}
+                    onChange={(e) => setSettingsForm({ ...settingsForm, address: e.target.value })}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Stamp / Signature URL</label>
+                  <input
+                    type="text"
+                    placeholder="https://.../stamp.png"
+                    value={settingsForm.stamp_signature_url}
+                    onChange={(e) => setSettingsForm({ ...settingsForm, stamp_signature_url: e.target.value })}
                     className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
                   />
                 </div>
@@ -4337,9 +4513,10 @@ export function FirmPortal() {
               <div className="pt-2 flex justify-end">
                 <button
                   type="submit"
-                  className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow-lg transition cursor-pointer"
+                  disabled={savingBranding || !isFirmAdmin}
+                  className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-bold text-xs shadow-lg transition cursor-pointer"
                 >
-                  Save Practice Branding
+                  {savingBranding ? 'Saving Branding...' : 'Save Practice Branding'}
                 </button>
               </div>
             </form>
@@ -4354,12 +4531,20 @@ export function FirmPortal() {
                   </p>
                 </div>
                 <button
+                  type="button"
+                  disabled={savingPermissions || !isFirmAdmin}
                   onClick={handleSavePermissions}
-                  className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-lg transition cursor-pointer"
+                  className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-xs shadow-lg transition cursor-pointer"
                 >
-                  Save Role Permissions Matrix
+                  {savingPermissions ? 'Saving Matrix...' : 'Save Role Permissions Matrix'}
                 </button>
               </div>
+
+              {permissionsError && (
+                <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs font-medium">
+                  ⚠️ {permissionsError}
+                </div>
+              )}
 
               <div className="overflow-x-auto rounded-xl border border-slate-800">
                 <table className="w-full text-left text-xs">
@@ -4380,6 +4565,9 @@ export function FirmPortal() {
                       { key: 'view_pending_dashboard', label: 'Pending Tasks Workload Dashboard', desc: 'Access to firm-wide pending task bottleneck metrics' },
                       { key: 'approve_returns', label: 'Final Return Sign-Off (5-Point)', desc: 'Can approve and sign off computations before portal filing' },
                       { key: 'view_invoicing_fees', label: 'Practice Invoicing & Client Fees', desc: 'Can view client fee ledgers and GST Bro subscription charges' },
+                      { key: 'byod_drive_setup', label: 'Google Drive & Storage Sync', desc: 'Can configure practice Google Drive folder integration' },
+                      { key: 'client_messaging', label: 'External Client Messaging', desc: 'Can send messages directly to client accounts' },
+                      { key: 'internal_notes', label: 'Internal Team Notes', desc: 'Can post internal review notes on client threads' },
                     ].map((perm) => (
                       <tr key={perm.key} className="hover:bg-slate-900/40">
                         <td className="py-3.5 px-4">
@@ -5337,16 +5525,43 @@ export function FirmPortal() {
                 />
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Role / Designation</label>
+                  <select
+                    value={inviteStaffForm.firm_role}
+                    onChange={(e) => setInviteStaffForm({ ...inviteStaffForm, firm_role: e.target.value as any })}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
+                  >
+                    <option value="FIRM_STAFF">Article Assistant / Clerk</option>
+                    <option value="FIRM_MANAGER">Practice Manager / Senior CA</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Team Group</label>
+                  <select
+                    value={inviteStaffForm.team_group}
+                    onChange={(e) => setInviteStaffForm({ ...inviteStaffForm, team_group: e.target.value })}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
+                  >
+                    <option value="General">General Practice</option>
+                    <option value="GST Filing">GST Filing &amp; Returns</option>
+                    <option value="ITC & Recon">GSTR-2B &amp; ITC Recon</option>
+                    <option value="Notices & Audit">Notices, Audit &amp; Litigation</option>
+                  </select>
+                </div>
+              </div>
+
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Role / Designation</label>
-                <select
-                  value={inviteStaffForm.firm_role}
-                  onChange={(e) => setInviteStaffForm({ ...inviteStaffForm, firm_role: e.target.value as any })}
+                <label className="block text-xs font-semibold text-slate-300 mb-1">Mobile Number (Optional)</label>
+                <input
+                  type="tel"
+                  placeholder="e.g. +91 98765 43210"
+                  value={inviteStaffForm.phone}
+                  onChange={(e) => setInviteStaffForm({ ...inviteStaffForm, phone: e.target.value })}
                   className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
-                >
-                  <option value="FIRM_STAFF">Article Assistant / Clerk</option>
-                  <option value="FIRM_MANAGER">Practice Manager / Senior CA</option>
-                </select>
+                />
               </div>
 
               <div>
@@ -5362,7 +5577,7 @@ export function FirmPortal() {
                 </div>
                 {modalError && showInviteStaffModal && (
                   <div className="mb-2 p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs font-medium">
-                    {modalError}
+                    ⚠️ {modalError}
                   </div>
                 )}
                 <input
@@ -5380,15 +5595,16 @@ export function FirmPortal() {
               <button
                 type="button"
                 onClick={() => setShowInviteStaffModal(false)}
-                className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-semibold"
+                className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-semibold cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow"
+                disabled={invitingStaff}
+                className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-bold text-xs shadow cursor-pointer"
               >
-                Add to Practice
+                {invitingStaff ? 'Creating Login...' : 'Add to Practice'}
               </button>
             </div>
           </form>

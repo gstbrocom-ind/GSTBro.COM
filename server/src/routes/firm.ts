@@ -132,31 +132,47 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
     firmScope.put('/api/firm/profile', { preHandler: [requireFirmAdmin()] }, async (request, reply) => {
       const firmId = request.user.firm_id!;
       const bodySchema = z.object({
-        name: z.string().min(2).optional(),
-        email: z.string().email().optional(),
-        phone: z.string().optional(),
-        gstin: z.string().optional(),
-        address: z.string().optional(),
+        name: z.string().trim().min(2, 'Practice name must be at least 2 characters').optional().or(z.literal('')),
+        email: z.string().trim().email('Please enter a valid practice email').optional().or(z.literal('')).nullable(),
+        phone: z.string().trim().optional().or(z.literal('')).nullable(),
+        gstin: z.string().trim().optional().or(z.literal('')).nullable(),
+        address: z.string().trim().optional().or(z.literal('')).nullable(),
         branding: z.record(z.any()).optional(),
-        logo_url: z.string().nullable().optional(),
-        frn_number: z.string().nullable().optional(),
-        membership_number: z.string().nullable().optional(),
-        stamp_signature_url: z.string().nullable().optional(),
-        letterhead_url: z.string().nullable().optional(),
-        brand_color: z.string().optional(),
+        logo_url: z.string().trim().optional().or(z.literal('')).nullable(),
+        frn_number: z.string().trim().optional().or(z.literal('')).nullable(),
+        membership_number: z.string().trim().optional().or(z.literal('')).nullable(),
+        stamp_signature_url: z.string().trim().optional().or(z.literal('')).nullable(),
+        letterhead_url: z.string().trim().optional().or(z.literal('')).nullable(),
+        brand_color: z.string().trim().optional().or(z.literal('')).nullable(),
       });
 
       const parsed = bodySchema.safeParse(request.body);
       if (!parsed.success) {
-        return reply.status(400).send({ error: parsed.error.format() });
+        return reply.status(400).send({
+          error: parsed.error.issues[0]?.message || 'Invalid firm branding or profile details',
+        });
       }
+
+      const raw = parsed.data;
+      const updatePayload: Record<string, any> = {
+        updated_at: new Date().toISOString(),
+      };
+      if (raw.name && raw.name.trim().length >= 2) updatePayload.name = raw.name.trim();
+      if (raw.email !== undefined) updatePayload.email = raw.email ? raw.email.trim() : null;
+      if (raw.phone !== undefined) updatePayload.phone = raw.phone ? raw.phone.trim() : null;
+      if (raw.gstin !== undefined) updatePayload.gstin = raw.gstin ? raw.gstin.trim().toUpperCase() : null;
+      if (raw.address !== undefined) updatePayload.address = raw.address ? raw.address.trim() : null;
+      if (raw.branding !== undefined) updatePayload.branding = raw.branding;
+      if (raw.logo_url !== undefined) updatePayload.logo_url = raw.logo_url ? raw.logo_url.trim() : null;
+      if (raw.frn_number !== undefined) updatePayload.frn_number = raw.frn_number ? raw.frn_number.trim() : null;
+      if (raw.membership_number !== undefined) updatePayload.membership_number = raw.membership_number ? raw.membership_number.trim() : null;
+      if (raw.stamp_signature_url !== undefined) updatePayload.stamp_signature_url = raw.stamp_signature_url ? raw.stamp_signature_url.trim() : null;
+      if (raw.letterhead_url !== undefined) updatePayload.letterhead_url = raw.letterhead_url ? raw.letterhead_url.trim() : null;
+      if (raw.brand_color !== undefined) updatePayload.brand_color = raw.brand_color ? raw.brand_color.trim() : '#2563eb';
 
       const { data, error } = await supabase
         .from('firms')
-        .update({
-          ...parsed.data,
-          updated_at: new Date().toISOString(),
-        })
+        .update(updatePayload)
         .eq('id', firmId)
         .select(`
           id, name, slug, email, phone, gstin, address, branding, status,
@@ -237,7 +253,7 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
 
       const parsed = bodySchema.safeParse(request.body);
       if (!parsed.success) {
-        return reply.status(400).send({ error: parsed.error.format() });
+        return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid permissions matrix' });
       }
 
       const isCompleted = parsed.data.status === 'COMPLETED';
@@ -292,7 +308,7 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
 
       const parsed = bodySchema.safeParse(request.body);
       if (!parsed.success) {
-        return reply.status(400).send({ error: parsed.error.format() });
+        return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid permissions matrix' });
       }
 
       const updatePayload: Record<string, any> = {
@@ -374,7 +390,7 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
 
       const parsed = bodySchema.safeParse(request.body);
       if (!parsed.success) {
-        return reply.status(400).send({ error: parsed.error.format() });
+        return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid permissions matrix' });
       }
 
       const { data, error } = await supabase
@@ -535,7 +551,7 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
 
       const parsed = bodySchema.safeParse(request.body);
       if (!parsed.success) {
-        return reply.status(400).send({ error: parsed.error.format() });
+        return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid permissions matrix' });
       }
 
       const { data, error } = await supabase
@@ -735,7 +751,7 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
 
       const parsed = bodySchema.safeParse(request.body);
       if (!parsed.success) {
-        return reply.status(400).send({ error: parsed.error.format() });
+        return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid permissions matrix' });
       }
 
       const { data, error } = await supabase
@@ -894,31 +910,100 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
           : 'Staff@123456';
       const passwordHash = await hashPassword(initialPassword);
 
-      const { data, error } = await supabase
+      const basePayload = {
+        firm_id: firmId,
+        name: parsed.data.name,
+        email: normalizedEmail,
+        phone: parsed.data.phone || null,
+        role: role,
+        firm_role: parsed.data.firm_role,
+        team_group: isPartner ? 'Executive Partners' : parsed.data.team_group,
+        password_hash: passwordHash,
+        email_verified: true,
+        must_reset_password: true,
+      };
+
+      let { data, error } = await supabase
         .from('users')
         .insert({
-          firm_id: firmId,
-          name: parsed.data.name,
-          email: normalizedEmail,
-          phone: parsed.data.phone || null,
-          role: role,
-          firm_role: parsed.data.firm_role,
-          team_group: isPartner ? 'Executive Partners' : parsed.data.team_group,
+          ...basePayload,
           icai_membership_no: parsed.data.icai_membership_no || null,
           icai_membership_type: parsed.data.icai_membership_type || null,
           cop_number: parsed.data.cop_number || null,
           partner_designation: parsed.data.partner_designation || null,
-          password_hash: passwordHash,
-          email_verified: true,
-          must_reset_password: true,
         })
         .select('id, name, email, phone, role, firm_role, team_group, icai_membership_no, icai_membership_type, cop_number, partner_designation, created_at')
         .single();
+
+      // Fallback if optional ICAI columns or FIRM_PARTNER enum are not yet migrated
+      if (error && /column|schema cache|invalid input value for enum/i.test(error.message)) {
+        const fallbackRole = isPartner && /enum/i.test(error.message) ? 'FIRM_STAFF' : role;
+        const retry = await supabase
+          .from('users')
+          .insert({ ...basePayload, role: fallbackRole })
+          .select('id, name, email, phone, role, firm_role, team_group, created_at')
+          .single();
+        data = retry.data as any;
+        error = retry.error;
+      }
 
       if (error) {
         return reply.status(500).send({ error: error.message });
       }
       return reply.send({ success: true, member: data, temporaryPassword: initialPassword });
+    });
+
+    // 16b. Update Team Member Role / Group (Partner / Owner only)
+    firmScope.patch('/api/firm/team/:id/role', { preHandler: [requireFirmAdmin()] }, async (request, reply) => {
+      const firmId = request.user.firm_id!;
+      const { id } = request.params as { id: string };
+      const bodySchema = z.object({
+        firm_role: z.enum(['FIRM_PARTNER', 'FIRM_MANAGER', 'FIRM_STAFF']),
+        team_group: z.string().trim().optional(),
+      });
+      const parsed = bodySchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid role' });
+      }
+      if (id === request.user.id) {
+        return reply.status(400).send({ error: 'You cannot change your own role.' });
+      }
+
+      const { data: target } = await supabase
+        .from('users')
+        .select('id, role, firm_role')
+        .eq('id', id)
+        .eq('firm_id', firmId)
+        .maybeSingle();
+
+      if (!target) {
+        return reply.status(404).send({ error: 'Team member not found in your firm.' });
+      }
+      if (target.role === 'FIRM_OWNER' || target.firm_role === 'FIRM_OWNER') {
+        return reply.status(403).send({ error: 'Firm Owner role cannot be modified.' });
+      }
+
+      const nextRole = parsed.data.firm_role === 'FIRM_PARTNER' ? 'FIRM_PARTNER' : 'FIRM_STAFF';
+      const updateFields: Record<string, any> = {
+        role: nextRole,
+        firm_role: parsed.data.firm_role,
+      };
+      if (parsed.data.team_group) {
+        updateFields.team_group = parsed.data.team_group;
+      }
+
+      const { data: updated, error } = await supabase
+        .from('users')
+        .update(updateFields)
+        .eq('id', id)
+        .eq('firm_id', firmId)
+        .select('id, name, email, phone, role, firm_role, team_group')
+        .single();
+
+      if (error) {
+        return reply.status(500).send({ error: error.message });
+      }
+      return reply.send({ success: true, member: updated });
     });
 
     // 16a. Reset Password for any Client, Staff, or Partner in this Firm
@@ -977,7 +1062,7 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
 
       const parsed = bodySchema.safeParse(request.body);
       if (!parsed.success) {
-        return reply.status(400).send({ error: parsed.error.format() });
+        return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid permissions matrix' });
       }
 
       const { fromStaffId, toStaffId, notes } = parsed.data;
@@ -1103,7 +1188,7 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
 
       const parsed = bodySchema.safeParse(request.body);
       if (!parsed.success) {
-        return reply.status(400).send({ error: parsed.error.format() });
+        return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid permissions matrix' });
       }
 
       await supabase.from('firm_client_access_logs').insert({
@@ -1178,7 +1263,7 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
 
       const parsed = bodySchema.safeParse(request.body);
       if (!parsed.success) {
-        return reply.status(400).send({ error: parsed.error.format() });
+        return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid permissions matrix' });
       }
 
       const { data, error } = await supabase
@@ -1389,7 +1474,7 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
 
       const parsed = bodySchema.safeParse(request.body);
       if (!parsed.success) {
-        return reply.status(400).send({ error: parsed.error.format() });
+        return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid permissions matrix' });
       }
 
       const { data, error } = await supabase
@@ -1460,7 +1545,7 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
 
       const parsed = bodySchema.safeParse(request.body);
       if (!parsed.success) {
-        return reply.status(400).send({ error: parsed.error.format() });
+        return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid permissions matrix' });
       }
 
       const { data, error } = await supabase
@@ -1561,7 +1646,7 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
 
       const parsed = bodySchema.safeParse(request.body);
       if (!parsed.success) {
-        return reply.status(400).send({ error: parsed.error.format() });
+        return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid permissions matrix' });
       }
 
       if (isClient) {
@@ -1678,7 +1763,7 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
 
       const parsed = bodySchema.safeParse(request.body);
       if (!parsed.success) {
-        return reply.status(400).send({ error: parsed.error.format() });
+        return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid permissions matrix' });
       }
 
       const allApproved =
@@ -2296,7 +2381,7 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
 
       const parsed = bodySchema.safeParse(request.body);
       if (!parsed.success) {
-        return reply.status(400).send({ error: parsed.error.format() });
+        return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid permissions matrix' });
       }
 
       const intakeData = parseRawClientNotes(parsed.data.rawText);
@@ -2334,7 +2419,7 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
 
       const parsed = bodySchema.safeParse(request.body);
       if (!parsed.success) {
-        return reply.status(400).send({ error: parsed.error.format() });
+        return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid permissions matrix' });
       }
 
       const d = parsed.data;
