@@ -635,6 +635,11 @@ export async function provisionCaFirmOnRegistration(
   }
 }
 
+export async function getWelcomeCodeById(id: string): Promise<WelcomeCode | null> {
+  const all = await getAllWelcomeCodes();
+  return all.find((c) => c.id === id) || null;
+}
+
 /**
  * Revoke or delete an unused welcome code
  */
@@ -654,6 +659,123 @@ export async function revokeWelcomeCode(id: string): Promise<boolean> {
   await saveToFallbackStore(filtered);
   memoryCodesCache = filtered;
   return true;
+}
+
+/**
+ * Permanently delete any welcome code (used or unused) AND cascade-delete
+ * any CA Firm / user accounts created using that code.
+ */
+export async function deleteWelcomeCodeAndAccounts(id: string): Promise<{
+  found: boolean;
+  code?: string;
+  deletedFirmId?: string | null;
+  deletedAccountsCount: number;
+}> {
+  const target = await getWelcomeCodeById(id);
+  if (!target) {
+    return { found: false, deletedAccountsCount: 0 };
+  }
+
+  let deletedFirmId: string | null = null;
+  let deletedAccountsCount = 0;
+
+  if (target.used || target.used_by_user_id || target.used_by_email || target.firm_id) {
+    // Resolve firm_id from the code or from the user who redeemed it
+    let firmId: string | null = target.firm_id || null;
+    let redeemedUserId: string | null = target.used_by_user_id || null;
+
+    if (!redeemedUserId && target.used_by_email) {
+      const { data: u } = await supabase
+        .from('users')
+        .select('id, firm_id')
+        .eq('email', target.used_by_email.toLowerCase().trim())
+        .maybeSingle();
+      if (u) {
+        redeemedUserId = u.id;
+        if (!firmId && u.firm_id) firmId = u.firm_id;
+      }
+    } else if (redeemedUserId && !firmId) {
+      const { data: u } = await supabase
+        .from('users')
+        .select('firm_id')
+        .eq('id', redeemedUserId)
+        .maybeSingle();
+      if (u?.firm_id) firmId = u.firm_id;
+    }
+
+    // If a CA Firm was created/associated with this code, cascade delete the firm & all its users/data
+    if (firmId && isValidUuid(firmId)) {
+      deletedFirmId = firmId;
+      await supabase.from('firm_user_todos').delete().eq('firm_id', firmId);
+      await supabase.from('firm_chat_group_members').delete().eq('firm_id', firmId);
+      await supabase.from('firm_chat_groups').delete().eq('firm_id', firmId);
+      await supabase.from('firm_client_access_logs').delete().eq('firm_id', firmId);
+      await supabase.from('firm_dsc_tokens').delete().eq('firm_id', firmId);
+      await supabase.from('firm_due_date_overrides').delete().eq('firm_id', firmId);
+      await supabase.from('firm_task_recurring_rules').delete().eq('firm_id', firmId);
+      await supabase.from('firm_tasks').delete().eq('firm_id', firmId);
+      await supabase.from('firm_monthly_usage').delete().eq('firm_id', firmId);
+      await supabase.from('firm_document_routing_rules').delete().eq('firm_id', firmId);
+      await supabase.from('firm_drive_configs').delete().eq('firm_id', firmId);
+      await supabase.from('client_documents').delete().eq('firm_id', firmId);
+      await supabase.from('client_gst_data').delete().eq('firm_id', firmId);
+      await supabase.from('cases').delete().eq('firm_id', firmId);
+      await supabase.from('due_dates').delete().eq('firm_id', firmId);
+
+      const { data: firmUsers } = await supabase
+        .from('users')
+        .select('id')
+        .eq('firm_id', firmId)
+        .neq('role', 'ADMIN')
+        .neq('role', 'SUPER_ADMIN');
+
+      if (firmUsers && firmUsers.length > 0) {
+        deletedAccountsCount += firmUsers.length;
+        await supabase
+          .from('users')
+          .delete()
+          .eq('firm_id', firmId)
+          .neq('role', 'ADMIN')
+          .neq('role', 'SUPER_ADMIN');
+      }
+
+      await supabase.from('firms').delete().eq('id', firmId);
+    }
+
+    // Also delete the specific redeemed user if it wasn't already deleted via firmId
+    if (redeemedUserId && isValidUuid(redeemedUserId)) {
+      const { data: remaining } = await supabase
+        .from('users')
+        .select('id, role')
+        .eq('id', redeemedUserId)
+        .maybeSingle();
+
+      if (remaining && remaining.role !== 'ADMIN' && remaining.role !== 'SUPER_ADMIN') {
+        await supabase.from('client_documents').delete().eq('client_user_id', redeemedUserId);
+        await supabase.from('client_gst_data').delete().eq('client_user_id', redeemedUserId);
+        await supabase.from('cases').delete().eq('client_user_id', redeemedUserId);
+        await supabase.from('users').delete().eq('id', redeemedUserId);
+        deletedAccountsCount += 1;
+      }
+    }
+  }
+
+  // Delete the welcome code record itself
+  try {
+    await supabase.from('welcome_codes').delete().eq('id', id);
+  } catch {}
+
+  const all = await getAllWelcomeCodes();
+  const filtered = all.filter((c) => c.id !== id);
+  await saveToFallbackStore(filtered);
+  memoryCodesCache = filtered;
+
+  return {
+    found: true,
+    code: target.code,
+    deletedFirmId,
+    deletedAccountsCount,
+  };
 }
 
 /**

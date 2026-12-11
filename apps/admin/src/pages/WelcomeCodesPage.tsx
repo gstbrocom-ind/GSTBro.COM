@@ -46,6 +46,15 @@ export function WelcomeCodesPage() {
   const [submitting, setSubmitting] = useState(false);
   const [toastMessage, setToastMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
+  // OTP-protected deletion modal state
+  const [deleteTarget, setDeleteTarget] = useState<WelcomeCode | null>(null);
+  const [deleteOtp, setDeleteOtp] = useState('');
+  const [deleteOtpSentTo, setDeleteOtpSentTo] = useState<string | null>(null);
+  const [sendingDeleteOtp, setSendingDeleteOtp] = useState(false);
+  const [deletingCode, setDeletingCode] = useState(false);
+  const [deleteModalError, setDeleteModalError] = useState<string | null>(null);
+  const [deleteCooldown, setDeleteCooldown] = useState(0);
+
   // Generator form state (Super Admin generates CA Firm invite codes only)
   const [genTargetRole] = useState<'CA_FIRM'>('CA_FIRM');
   const [genFirmName, setGenFirmName] = useState('');
@@ -152,16 +161,61 @@ export function WelcomeCodesPage() {
     }
   }
 
-  async function handleRevoke(id: string, code: string) {
-    if (!window.confirm(`Are you sure you want to revoke and delete unused welcome code "${code}"?`)) {
-      return;
-    }
+  useEffect(() => {
+    if (deleteCooldown <= 0) return;
+    const t = setTimeout(() => setDeleteCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [deleteCooldown]);
+
+  async function requestDeleteOtp(codeId: string) {
+    setSendingDeleteOtp(true);
+    setDeleteModalError(null);
     try {
-      await api(`/api/admin/welcome-codes/${id}`, { method: 'DELETE' });
-      setToastMessage({ type: 'success', text: `Code "${code}" revoked successfully` });
+      const res = await api<{ success: boolean; email: string; cooldownSeconds?: number }>(
+        `/api/admin/welcome-codes/${codeId}/request-delete-otp`,
+        { method: 'POST', body: JSON.stringify({}) }
+      );
+      setDeleteOtpSentTo(res.email);
+      setDeleteCooldown(res.cooldownSeconds ?? 60);
+    } catch (err: any) {
+      setDeleteModalError(err.message || 'Failed to send deletion OTP');
+    } finally {
+      setSendingDeleteOtp(false);
+    }
+  }
+
+  function openDeleteModal(item: WelcomeCode) {
+    setDeleteTarget(item);
+    setDeleteOtp('');
+    setDeleteOtpSentTo(null);
+    setDeleteModalError(null);
+    void requestDeleteOtp(item.id);
+  }
+
+  async function handleConfirmDeleteWithOtp(e: React.FormEvent) {
+    e.preventDefault();
+    if (!deleteTarget) return;
+    setDeletingCode(true);
+    setDeleteModalError(null);
+    try {
+      const res = await api<{ success: boolean; message: string }>(
+        `/api/admin/welcome-codes/${deleteTarget.id}`,
+        {
+          method: 'DELETE',
+          body: JSON.stringify({ otp: deleteOtp.trim() }),
+        }
+      );
+      setToastMessage({
+        type: 'success',
+        text: res.message || `Code "${deleteTarget.code}" deleted successfully`,
+      });
+      setDeleteTarget(null);
+      setDeleteOtp('');
       await loadCodes();
     } catch (err: any) {
-      setToastMessage({ type: 'error', text: err.message || 'Failed to revoke code' });
+      setDeleteModalError(err.message || 'Invalid OTP or failed to delete code');
+    } finally {
+      setDeletingCode(false);
     }
   }
 
@@ -524,16 +578,14 @@ export function WelcomeCodesPage() {
                             ✉️ Share
                           </button>
 
-                          {!item.used && (
-                            <button
-                              type="button"
-                              onClick={() => handleRevoke(item.id, item.code)}
-                              className="px-2 py-1 text-rose-600 hover:bg-rose-50 rounded-lg text-[11px] font-semibold transition"
-                              title="Revoke / Delete Code"
-                            >
-                              ✕
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => openDeleteModal(item)}
+                            className="px-2.5 py-1 bg-rose-50 text-rose-600 hover:bg-rose-100 rounded-lg text-[11px] font-semibold transition cursor-pointer"
+                            title={item.used ? 'Delete Code & Associated Accounts (OTP Required)' : 'Delete Code (OTP Required)'}
+                          >
+                            🗑️ Delete
+                          </button>
                         </div>
                       </td>
                     </tr>
@@ -720,6 +772,102 @@ export function WelcomeCodesPage() {
               </div>
             </form>
           </div>
+        </div>
+      )}
+
+      {/* Email OTP Verification Modal for Code Deletion */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-xs">
+          <form
+            onSubmit={handleConfirmDeleteWithOtp}
+            className="w-full max-w-md bg-white rounded-2xl border border-rose-200 shadow-2xl p-6 space-y-4"
+          >
+            <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-rose-600">
+                  Security Verification Required
+                </span>
+                <h3 className="text-base font-bold text-slate-900 mt-0.5">
+                  Delete Welcome Code <code className="font-mono text-rose-700">{deleteTarget.code}</code>
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="text-slate-400 hover:text-slate-700 font-bold cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            {deleteTarget.used ? (
+              <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs space-y-1">
+                <p className="font-bold">⚠️ This code has been redeemed!</p>
+                <p>
+                  Deleting this code will <strong>permanently delete the CA Firm and all user/client accounts</strong> created with it
+                  {deleteTarget.used_by_email ? ` (${deleteTarget.used_by_email})` : ''}.
+                </p>
+              </div>
+            ) : (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs">
+                This unused welcome code will be permanently deleted and can no longer be redeemed.
+              </div>
+            )}
+
+            {deleteModalError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+                {deleteModalError}
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-slate-700">
+                  {deleteOtpSentTo ? `OTP sent to ${deleteOtpSentTo}` : 'Sending OTP to your Super Admin email...'}
+                </span>
+                <button
+                  type="button"
+                  disabled={sendingDeleteOtp || deleteCooldown > 0}
+                  onClick={() => requestDeleteOtp(deleteTarget.id)}
+                  className="text-blue-600 hover:text-blue-800 disabled:text-slate-400 font-semibold cursor-pointer"
+                >
+                  {sendingDeleteOtp
+                    ? 'Sending...'
+                    : deleteCooldown > 0
+                    ? `Resend (${deleteCooldown}s)`
+                    : 'Resend OTP'}
+                </button>
+              </div>
+              <input
+                type="text"
+                inputMode="numeric"
+                pattern="\d{6}"
+                maxLength={6}
+                required
+                placeholder="Enter 6-digit email OTP"
+                value={deleteOtp}
+                onChange={(e) => setDeleteOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                className="w-full px-3.5 py-2.5 text-sm font-mono tracking-widest text-center rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-rose-500/20"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="px-4 py-2 border border-slate-200 text-slate-700 font-semibold rounded-xl text-xs hover:bg-slate-50 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={deletingCode || deleteOtp.length !== 6}
+                className="px-5 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-bold rounded-xl text-xs shadow cursor-pointer"
+              >
+                {deletingCode ? 'Deleting...' : 'Verify OTP & Permanently Delete'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

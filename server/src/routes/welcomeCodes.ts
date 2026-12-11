@@ -5,9 +5,12 @@ import { authenticate, requireRole } from '../middleware/auth.js';
 import {
   getWelcomeCodesSummary,
   createWelcomeCodes,
-  revokeWelcomeCode,
+  getWelcomeCodeById,
+  deleteWelcomeCodeAndAccounts,
   verifyWelcomeCode,
 } from '../services/welcomeCodeService.js';
+import { sendOtp, verifyOtp } from '../services/otpService.js';
+import { logActivity } from '../services/activityLogger.js';
 import { OTP_VERIFY_RATE_LIMIT, HEAVY_DATA_RATE_LIMIT } from '../lib/rateLimiter.js';
 
 export async function welcomeCodeRoutes(app: FastifyInstance) {
@@ -111,15 +114,96 @@ export async function welcomeCodeRoutes(app: FastifyInstance) {
   );
 
   // --------------------------------------------------------------------------
-  // 4. ADMIN / SUPER ADMIN: Revoke / Delete an unused Welcome Code
+  // 4a. ADMIN / SUPER ADMIN: Request Email OTP to delete a Welcome Code
+  // --------------------------------------------------------------------------
+  app.post(
+    '/api/admin/welcome-codes/:id/request-delete-otp',
+    { preHandler: [authenticate, requireRole('ADMIN', 'SUPER_ADMIN')], config: { rateLimit: OTP_VERIFY_RATE_LIMIT } },
+    async (request, reply) => {
+      const { id } = request.params as { id: string };
+      const adminUser = (request as any).user;
+
+      if (!adminUser?.email) {
+        return reply.status(400).send({ error: 'Your Super Admin account does not have an email address configured.' });
+      }
+
+      const codeRecord = await getWelcomeCodeById(id);
+      if (!codeRecord) {
+        return reply.status(404).send({ error: 'Welcome code not found.' });
+      }
+
+      const otpRes = await sendOtp(adminUser.email, 'WELCOME_CODE_DELETE', request.ip);
+      if (!otpRes.success) {
+        return reply.status(429).send({
+          error: otpRes.message,
+          cooldownSeconds: otpRes.cooldownSeconds,
+        });
+      }
+
+      const maskedEmail = adminUser.email.replace(/^(.{2}).*(@.*)$/, '$1***$2');
+      return reply.send({
+        success: true,
+        email: maskedEmail,
+        cooldownSeconds: otpRes.cooldownSeconds ?? 60,
+        message: `Verification OTP sent to ${maskedEmail}`,
+      });
+    }
+  );
+
+  // --------------------------------------------------------------------------
+  // 4b. ADMIN / SUPER ADMIN: Verify Email OTP & Delete Welcome Code + Accounts
   // --------------------------------------------------------------------------
   app.delete(
     '/api/admin/welcome-codes/:id',
-    { preHandler: [authenticate, requireRole('ADMIN', 'SUPER_ADMIN')] },
+    { preHandler: [authenticate, requireRole('ADMIN', 'SUPER_ADMIN')], config: { rateLimit: OTP_VERIFY_RATE_LIMIT } },
     async (request, reply) => {
       const { id } = request.params as { id: string };
-      await revokeWelcomeCode(id);
-      return { success: true, message: 'Welcome code revoked successfully' };
+      const adminUser = (request as any).user;
+
+      const bodyParsed = z
+        .object({
+          otp: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit email OTP to confirm deletion'),
+        })
+        .safeParse(request.body);
+
+      if (!bodyParsed.success) {
+        return reply.status(400).send({
+          error: bodyParsed.error.issues[0]?.message || '6-digit email OTP is required for every code deletion.',
+        });
+      }
+
+      const otpCheck = await verifyOtp(adminUser.email, bodyParsed.data.otp, 'WELCOME_CODE_DELETE', request.ip);
+      if (!otpCheck.valid) {
+        return reply.status(400).send({ error: otpCheck.message });
+      }
+
+      const result = await deleteWelcomeCodeAndAccounts(id);
+      if (!result.found) {
+        return reply.status(404).send({ error: 'Welcome code not found.' });
+      }
+
+      await logActivity(request, {
+        actionType: 'DELETE',
+        actionCategory: 'SECURITY',
+        resourceType: 'welcome_code',
+        resourceId: id,
+        description: `Deleted welcome code ${result.code} and ${result.deletedAccountsCount} associated account(s) after email OTP verification`,
+        details: {
+          code: result.code,
+          deletedFirmId: result.deletedFirmId,
+          deletedAccountsCount: result.deletedAccountsCount,
+        },
+      }).catch(() => {});
+
+      return reply.send({
+        success: true,
+        deletedFirmId: result.deletedFirmId,
+        deletedAccountsCount: result.deletedAccountsCount,
+        message:
+          result.deletedAccountsCount > 0
+            ? `Welcome code "${result.code}" and ${result.deletedAccountsCount} associated account(s) permanently deleted.`
+            : `Welcome code "${result.code}" permanently deleted.`,
+      });
     }
   );
 

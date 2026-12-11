@@ -11,7 +11,7 @@ const RESEND_COOLDOWN_SECONDS = 60;
 const MAX_VERIFICATION_ATTEMPTS = 5;
 const SALT_ROUNDS = 10;
 
-export type OtpPurpose = 'SIGNUP' | 'RESET_PASSWORD';
+export type OtpPurpose = 'SIGNUP' | 'RESET_PASSWORD' | 'WELCOME_CODE_DELETE';
 
 // Rate limiting & attempts tracking
 interface EmailOtpTracker {
@@ -31,6 +31,20 @@ function generateOtp(): string {
 function emailContent(purpose: OtpPurpose, code: string): { subject: string; html: string } {
   const expiry = `<p>This code expires in ${OTP_EXPIRY_MINUTES} minutes.</p>`;
   const footer = `<p style="color: #666; font-size: 14px;">If you didn't request this, please ignore this email.</p>`;
+
+  if (purpose === 'WELCOME_CODE_DELETE') {
+    return {
+      subject: 'Confirm Welcome Code & Account Deletion (OTP)',
+      html: `
+        <div style="font-family: sans-serif; max-width: 480px; margin: 0 auto;">
+          <h2 style="color: #dc2626;">Confirm Welcome Code Deletion</h2>
+          <p>You requested to permanently delete a Welcome Code and any associated accounts created with it. Enter this verification code to confirm:</p>
+          <p style="font-size: 32px; font-weight: bold; letter-spacing: 8px; color: #dc2626;">${code}</p>
+          ${expiry}${footer}
+        </div>
+      `,
+    };
+  }
 
   if (purpose === 'RESET_PASSWORD') {
     return {
