@@ -25,7 +25,40 @@ export function SeoHead({ meta }: SeoHeadProps) {
   const location = useLocation();
   const settings = useSettings();
   const siteName = settings?.siteName?.trim() || 'GSTBro';
+  const faviconUrl = settings?.faviconUrl?.trim() || '';
   const [override, setOverride] = useState<SeoOverride | null>(null);
+
+  useEffect(() => {
+    if (!faviconUrl || typeof document === 'undefined') return;
+    const toVariant = (size: number) =>
+      /res\.cloudinary\.com\/.+\/image\/upload\/v\d+\//i.test(faviconUrl)
+        ? faviconUrl.replace(
+            /\/image\/upload\/(v\d+\/)/i,
+            `/image/upload/w_${size},h_${size},c_pad,b_transparent,f_png/$1`
+          )
+        : faviconUrl;
+
+    const existingLinks = document.head.querySelectorAll(
+      'link[rel="icon"], link[rel="shortcut icon"], link[rel="apple-touch-icon"]'
+    );
+    existingLinks.forEach((el) => el.remove());
+
+    const specs: Array<{ rel: string; sizes?: string; href: string; type?: string }> = [
+      { rel: 'icon', type: 'image/png', sizes: '96x96', href: toVariant(96) },
+      { rel: 'icon', type: 'image/png', sizes: '48x48', href: toVariant(48) },
+      { rel: 'icon', type: 'image/png', sizes: '32x32', href: toVariant(32) },
+      { rel: 'shortcut icon', href: toVariant(96) },
+      { rel: 'apple-touch-icon', sizes: '180x180', href: toVariant(180) },
+    ];
+    for (const s of specs) {
+      const link = document.createElement('link');
+      link.rel = s.rel;
+      if (s.type) link.type = s.type;
+      if (s.sizes) link.setAttribute('sizes', s.sizes);
+      link.href = s.href;
+      document.head.appendChild(link);
+    }
+  }, [faviconUrl]);
 
   const fetchSeo = useCallback(async () => {
     const path = location.pathname;

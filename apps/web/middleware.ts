@@ -8,6 +8,45 @@ function escapeHtml(str: string): string {
     .replace(/"/g, '&quot;');
 }
 
+function buildFaviconVariant(faviconUrl: string, size: number): string {
+  if (/res\.cloudinary\.com\/.+\/image\/upload\/v\d+\//i.test(faviconUrl)) {
+    return faviconUrl.replace(
+      /\/image\/upload\/(v\d+\/)/i,
+      `/image/upload/w_${size},h_${size},c_pad,b_transparent,f_png/$1`
+    );
+  }
+  return faviconUrl;
+}
+
+function injectFaviconIntoHtml(html: string, faviconUrl: string): string {
+  const cleanUrl = faviconUrl.trim();
+  if (!cleanUrl) return html;
+
+  const icon96 = escapeHtml(buildFaviconVariant(cleanUrl, 96));
+  const icon48 = escapeHtml(buildFaviconVariant(cleanUrl, 48));
+  const icon192 = escapeHtml(buildFaviconVariant(cleanUrl, 192));
+  const icon32 = escapeHtml(buildFaviconVariant(cleanUrl, 32));
+  const icon16 = escapeHtml(buildFaviconVariant(cleanUrl, 16));
+  const icon180 = escapeHtml(buildFaviconVariant(cleanUrl, 180));
+
+  // Remove static icon links so browsers and Googlebot use the active Super Admin favicon
+  let out = html
+    .replace(/<link[^>]*rel="(?:shortcut )?icon"[^>]*>\s*/gi, '')
+    .replace(/<link[^>]*rel="apple-touch-icon"[^>]*>\s*/gi, '');
+
+  const iconTags = [
+    `<link rel="icon" type="image/png" sizes="96x96" href="${icon96}" />`,
+    `<link rel="icon" type="image/png" sizes="48x48" href="${icon48}" />`,
+    `<link rel="icon" type="image/png" sizes="192x192" href="${icon192}" />`,
+    `<link rel="icon" type="image/png" sizes="32x32" href="${icon32}" />`,
+    `<link rel="icon" type="image/png" sizes="16x16" href="${icon16}" />`,
+    `<link rel="shortcut icon" href="${icon96}" />`,
+    `<link rel="apple-touch-icon" sizes="180x180" href="${icon180}" />`,
+  ].join('\n    ');
+
+  return out.replace('</head>', `    ${iconTags}\n  </head>`);
+}
+
 function injectSeoIntoHtml(html: string, seo: Record<string, any>): string {
   let out = html;
   const title = typeof seo.meta_title === 'string' ? seo.meta_title.trim() : '';
@@ -82,17 +121,29 @@ export default async function middleware(request: Request): Promise<Response | u
   }
 
   try {
-    const seoController = new AbortController();
-    const seoTimeout = setTimeout(() => seoController.abort(), 1500);
-    const seoRes = await fetch(
-      `${API_BASE}/api/settings/seo?path=${encodeURIComponent(url.pathname)}`,
-      { signal: seoController.signal }
-    );
-    clearTimeout(seoTimeout);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 1500);
+    const [seoRes, pubRes] = await Promise.all([
+      fetch(`${API_BASE}/api/settings/seo?path=${encodeURIComponent(url.pathname)}`, {
+        signal: controller.signal,
+      }).catch(() => null),
+      fetch(`${API_BASE}/api/settings/public`, {
+        signal: controller.signal,
+      }).catch(() => null),
+    ]);
+    clearTimeout(timeout);
 
-    if (!seoRes.ok) return undefined;
-    const seoJson = (await seoRes.json()) as { seo?: Record<string, any> | null };
-    if (!seoJson?.seo) return undefined;
+    const seoJson = seoRes && seoRes.ok
+      ? ((await seoRes.json()) as { seo?: Record<string, any> | null })
+      : null;
+    const pubJson = pubRes && pubRes.ok
+      ? ((await pubRes.json()) as { faviconUrl?: string | null })
+      : null;
+
+    const seoData = seoJson?.seo || null;
+    const faviconUrl = typeof pubJson?.faviconUrl === 'string' ? pubJson.faviconUrl.trim() : '';
+
+    if (!seoData && !faviconUrl) return undefined;
 
     const originRes = await fetch(request.url, {
       headers: {
@@ -105,8 +156,13 @@ export default async function middleware(request: Request): Promise<Response | u
       return undefined;
     }
 
-    const html = await originRes.text();
-    const updatedHtml = injectSeoIntoHtml(html, seoJson.seo);
+    let updatedHtml = await originRes.text();
+    if (seoData) {
+      updatedHtml = injectSeoIntoHtml(updatedHtml, seoData);
+    }
+    if (faviconUrl) {
+      updatedHtml = injectFaviconIntoHtml(updatedHtml, faviconUrl);
+    }
     const headers = new Headers(originRes.headers);
     headers.delete('content-length');
 
