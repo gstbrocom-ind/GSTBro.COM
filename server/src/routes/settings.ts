@@ -176,6 +176,16 @@ export async function settingsRoutes(app: FastifyInstance) {
     return { seo };
   });
 
+  // Public endpoint: Return all route SEO records for build-time prerendering
+  app.get('/api/settings/seo/all', async (_request, reply) => {
+    applyNoCacheHeaders(reply);
+    const { data } = await supabase
+      .from('page_seo')
+      .select('route_path, meta_title, meta_description, meta_keywords, og_title, og_description, og_image_url, canonical_url, robots')
+      .order('route_path');
+    return { pages: data ?? [] };
+  });
+
   // Public endpoint: Fetch all active website content overrides
   app.get('/api/settings/content', async (_request, reply) => {
     applyNoCacheHeaders(reply);
@@ -500,6 +510,108 @@ export async function settingsRoutes(app: FastifyInstance) {
 
       const seo = await updateSeoForPath(decodedPath, body, request.user.id);
       return { seo };
+    }
+  );
+
+  // Admin endpoint: Verify live production HTML SEO tags against DB override
+  app.get(
+    '/api/admin/seo/verify',
+    { preHandler: [authenticate, requireRole('ADMIN')] },
+    async (request, reply) => {
+      applyNoCacheHeaders(reply);
+      const { path } = z.object({ path: safePathSchema }).parse(request.query);
+      const dbSeo = await getSeoForPath(path);
+      const targetUrl = `https://gstbro.com${path === '/' ? '/' : path}`;
+
+      const decodeHtml = (s: string) =>
+        s
+          .replace(/&amp;/g, '&')
+          .replace(/&lt;/g, '<')
+          .replace(/&gt;/g, '>')
+          .replace(/&quot;/g, '"')
+          .replace(/&#39;/g, "'")
+          .trim();
+
+      const extractMeta = (html: string, attr: 'name' | 'property', key: string) => {
+        const re1 = new RegExp(`<meta[^>]*${attr}=["']${key}["'][^>]*content=["']([^"']*)["'][^>]*>`, 'i');
+        const re2 = new RegExp(`<meta[^>]*content=["']([^"']*)["'][^>]*${attr}=["']${key}["'][^>]*>`, 'i');
+        const m = html.match(re1) || html.match(re2);
+        return m ? decodeHtml(m[1]) : null;
+      };
+
+      try {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 5000);
+        const res = await fetch(targetUrl, {
+          headers: { 'User-Agent': 'GSTBro-SEO-Inspector/1.0' },
+          signal: controller.signal,
+        });
+        clearTimeout(timeout);
+        const html = await res.text();
+
+        const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+        const canonMatch =
+          html.match(/<link[^>]*rel=["']canonical["'][^>]*href=["']([^"']*)["'][^>]*>/i) ||
+          html.match(/<link[^>]*href=["']([^"']*)["'][^>]*rel=["']canonical["'][^>]*>/i);
+        const jsonLdCount = (html.match(/application\/ld\+json/gi) || []).length;
+
+        const live = {
+          url: targetUrl,
+          httpStatus: res.status,
+          title: titleMatch ? decodeHtml(titleMatch[1]) : null,
+          description: extractMeta(html, 'name', 'description'),
+          keywords: extractMeta(html, 'name', 'keywords'),
+          robots: extractMeta(html, 'name', 'robots'),
+          canonical: canonMatch ? decodeHtml(canonMatch[1]) : null,
+          ogTitle: extractMeta(html, 'property', 'og:title'),
+          ogDescription: extractMeta(html, 'property', 'og:description'),
+          ogImage: extractMeta(html, 'property', 'og:image'),
+          jsonLdCount,
+        };
+
+        const titleMatches = !dbSeo?.meta_title || live.title === dbSeo.meta_title;
+        const descMatches = !dbSeo?.meta_description || live.description === dbSeo.meta_description;
+        const synced = res.status === 200 && titleMatches && descMatches;
+
+        return {
+          synced,
+          titleMatches,
+          descMatches,
+          live,
+          db: dbSeo || null,
+        };
+      } catch (err: any) {
+        return reply.status(502).send({
+          error: `Failed to fetch live URL (${targetUrl}): ${err?.message || 'Timeout'}`,
+        });
+      }
+    }
+  );
+
+  // Admin endpoint: Notify IndexNow (Bing/Yandex/AI Search) of updated route
+  app.post(
+    '/api/admin/seo/ping',
+    { preHandler: [authenticate, requireRole('ADMIN')] },
+    async (request) => {
+      const { path } = z.object({ path: safePathSchema }).parse(request.body);
+      const targetUrl = `https://gstbro.com${path === '/' ? '/' : path}`;
+      const results: Record<string, unknown> = { url: targetUrl };
+
+      try {
+        const res = await fetch(
+          `https://api.indexnow.org/indexnow?url=${encodeURIComponent(targetUrl)}&host=gstbro.com`,
+          { method: 'GET' }
+        );
+        results.indexNowStatus = res.status;
+      } catch (err: any) {
+        results.indexNowError = err?.message || 'IndexNow request failed';
+      }
+
+      return {
+        success: true,
+        ...results,
+        sitemapUrl: 'https://gstbro.com/sitemap.xml',
+      };
     }
   );
 }

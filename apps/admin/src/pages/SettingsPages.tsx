@@ -255,6 +255,24 @@ export function SeoSettingsPage() {
   const [saved, setSaved] = useState(false);
   const [applied, setApplied] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [verifyingSeo, setVerifyingSeo] = useState(false);
+  const [seoVerifyResult, setSeoVerifyResult] = useState<{
+    synced: boolean;
+    titleMatches: boolean;
+    descMatches: boolean;
+    live: {
+      url: string;
+      httpStatus: number;
+      title: string | null;
+      description: string | null;
+      canonical: string | null;
+      robots: string | null;
+      ogImage: string | null;
+      jsonLdCount: number;
+    };
+  } | null>(null);
+  const [pingingSeo, setPingingSeo] = useState(false);
+  const [pingMsg, setPingMsg] = useState<string | null>(null);
 
   useEffect(() => {
     setLoading(true);
@@ -303,6 +321,41 @@ export function SeoSettingsPage() {
     });
     setSaved(false);
     setApplied(false);
+    setSeoVerifyResult(null);
+    setPingMsg(null);
+  };
+
+  const handleVerifyLiveSeo = async () => {
+    if (!selected) return;
+    setVerifyingSeo(true);
+    setErrorMsg(null);
+    try {
+      const res = await api<any>(`/api/admin/seo/verify?path=${encodeURIComponent(selected)}`);
+      setSeoVerifyResult(res);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to verify live SEO');
+    } finally {
+      setVerifyingSeo(false);
+    }
+  };
+
+  const handlePingSearchEngines = async () => {
+    if (!selected) return;
+    setPingingSeo(true);
+    setPingMsg(null);
+    try {
+      const res = await api<{ url: string; indexNowStatus?: number }>('/api/admin/seo/ping', {
+        method: 'POST',
+        body: JSON.stringify({ path: selected }),
+      });
+      setPingMsg(
+        `Notified IndexNow for ${res.url} (Status ${res.indexNowStatus ?? 'submitted'}).`
+      );
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to ping search engines');
+    } finally {
+      setPingingSeo(false);
+    }
   };
 
   const keywordsList = useMemo(() => parseKeywords(form.meta_keywords), [form.meta_keywords]);
@@ -449,7 +502,23 @@ export function SeoSettingsPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            disabled={verifyingSeo || !selected}
+            onClick={handleVerifyLiveSeo}
+            className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition shadow-sm cursor-pointer disabled:opacity-50"
+          >
+            {verifyingSeo ? 'Checking Live...' : '🔍 Verify Live SEO'}
+          </button>
+          <button
+            type="button"
+            disabled={pingingSeo || !selected}
+            onClick={handlePingSearchEngines}
+            className="px-4 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold transition cursor-pointer disabled:opacity-50"
+          >
+            {pingingSeo ? 'Pinging...' : '📡 Ping Search Engines'}
+          </button>
           <button
             type="button"
             disabled={saving || !selected}
@@ -469,6 +538,54 @@ export function SeoSettingsPage() {
           </button>
         </div>
       </div>
+
+      {pingMsg && (
+        <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-800 text-xs flex items-center justify-between">
+          <span className="font-medium">{pingMsg}</span>
+          <a
+            href="https://search.google.com/search-console"
+            target="_blank"
+            rel="noreferrer"
+            className="font-bold underline ml-3 shrink-0"
+          >
+            Open Google Search Console ↗
+          </a>
+        </div>
+      )}
+
+      {seoVerifyResult && (
+        <div
+          className={`p-4 rounded-2xl border text-xs space-y-2 ${
+            seoVerifyResult.synced
+              ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
+              : 'bg-amber-50/70 border-amber-200 text-amber-900'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-bold">
+              <span>{seoVerifyResult.synced ? '✓ Live HTML Synced with Database' : '⚠️ Live HTML Differs from Database'}</span>
+              <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-white/80 border border-slate-200">
+                HTTP {seoVerifyResult.live.httpStatus}
+              </span>
+              <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-white/80 border border-slate-200">
+                {seoVerifyResult.live.jsonLdCount} JSON-LD schemas
+              </span>
+            </div>
+            <span className="font-mono text-[11px]">{seoVerifyResult.live.url}</span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-1 text-[11px]">
+            <div className="p-2.5 rounded-xl bg-white/80 border border-slate-200/80">
+              <strong className="block text-slate-500 uppercase text-[10px]">Live HTML Title (Googlebot &amp; WhatsApp)</strong>
+              <span className="font-semibold text-slate-900">{seoVerifyResult.live.title || '—'}</span>
+            </div>
+            <div className="p-2.5 rounded-xl bg-white/80 border border-slate-200/80">
+              <strong className="block text-slate-500 uppercase text-[10px]">Live Canonical &amp; Robots</strong>
+              <span className="font-mono text-slate-800 block truncate">{seoVerifyResult.live.canonical || '—'}</span>
+              <span className="text-slate-500">Robots: {seoVerifyResult.live.robots || '—'}</span>
+            </div>
+          </div>
+        </div>
+      )}
 
       {errorMsg && (
         <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center justify-between">

@@ -4,6 +4,7 @@ import { useLocation } from 'react-router-dom';
 import type { SeoMeta } from '@gst/ui';
 import { subscribeToSettingsUpdates } from '@gst/ui';
 import { LOCALE, API_URL } from "../../seo/meta.config";
+import { useSettings } from '../../context/SettingsContext';
 
 interface SeoHeadProps {
   meta: SeoMeta;
@@ -22,6 +23,8 @@ interface SeoOverride {
 
 export function SeoHead({ meta }: SeoHeadProps) {
   const location = useLocation();
+  const settings = useSettings();
+  const siteName = settings?.siteName?.trim() || 'GSTBro';
   const [override, setOverride] = useState<SeoOverride | null>(null);
 
   const fetchSeo = useCallback(async () => {
@@ -57,7 +60,11 @@ export function SeoHead({ meta }: SeoHeadProps) {
     };
   }, [fetchSeo]);
 
-  const title = override?.meta_title || meta.title;
+  const rawTitle = override?.meta_title || meta.title;
+  const title =
+    siteName !== 'GSTBro' && !override?.meta_title
+      ? rawTitle.replace(/\bGSTBro\b/g, siteName)
+      : rawTitle;
   const description = override?.meta_description || meta.description;
   const keywords = override?.meta_keywords || meta.keywords;
   const canonical = override?.canonical_url || meta.canonical;
@@ -75,7 +82,7 @@ export function SeoHead({ meta }: SeoHeadProps) {
       <link rel="canonical" href={canonical} />
 
       <meta property="og:type" content="website" />
-      <meta property="og:site_name" content="GSTBro" />
+      <meta property="og:site_name" content={siteName} />
       <meta property="og:title" content={ogTitle} />
       <meta property="og:description" content={ogDescription} />
       <meta property="og:url" content={canonical} />
@@ -87,7 +94,7 @@ export function SeoHead({ meta }: SeoHeadProps) {
       <meta name="twitter:description" content={ogDescription} />
       {ogImage && <meta name="twitter:image" content={ogImage} />}
 
-      <meta name="apple-mobile-web-app-title" content="GSTBro" />
+      <meta name="apple-mobile-web-app-title" content={siteName} />
     </Helmet>
   );
 }
