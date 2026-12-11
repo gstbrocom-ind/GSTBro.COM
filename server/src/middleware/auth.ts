@@ -142,7 +142,74 @@ export function requireSuperAdmin() {
 
 export function requireFirm() {
   return async (request: FastifyRequest, reply: FastifyReply) => {
-    if (!request.user || !request.user.firm_id) {
+    if (!request.user) {
+      return reply.status(403).send({ error: 'Forbidden: User is not associated with an active firm/tenant.' });
+    }
+
+    if (!request.user.firm_id) {
+      const canAutoProvision =
+        request.user.role === 'FIRM_OWNER' ||
+        request.user.firm_role === 'FIRM_OWNER' ||
+        request.user.role === 'ADMIN' ||
+        request.user.role === 'SUPER_ADMIN';
+
+      if (canAutoProvision) {
+        try {
+          const { data: userRow } = await supabase
+            .from('users')
+            .select('id, name, email, phone, business_name, gstin')
+            .eq('id', request.user.id)
+            .maybeSingle();
+
+          if (userRow?.email) {
+            const cleanEmail = userRow.email.toLowerCase();
+            let { data: firmRow } = await supabase
+              .from('firms')
+              .select('id')
+              .eq('email', cleanEmail)
+              .maybeSingle();
+
+            if (!firmRow) {
+              const baseName = userRow.business_name || `${userRow.name || 'CA'} & Associates`;
+              const slugBase = baseName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'ca-firm';
+              const uniqueSlug = `${slugBase}-${userRow.id.slice(0, 6)}`;
+
+              const insertRes = await supabase
+                .from('firms')
+                .insert({
+                  name: baseName,
+                  slug: uniqueSlug,
+                  email: cleanEmail,
+                  phone: userRow.phone || null,
+                  gstin: userRow.gstin || null,
+                  status: 'ACTIVE',
+                })
+                .select('id')
+                .single();
+
+              firmRow = insertRes.data;
+            }
+
+            if (firmRow?.id) {
+              await supabase
+                .from('users')
+                .update({
+                  firm_id: firmRow.id,
+                  firm_role: request.user.firm_role || 'FIRM_OWNER',
+                })
+                .eq('id', request.user.id);
+
+              request.user.firm_id = firmRow.id;
+              if (!request.user.firm_role) request.user.firm_role = 'FIRM_OWNER';
+            }
+          }
+        } catch {
+          // Fall through to 403 below if auto-healing fails
+        }
+      }
+    }
+
+    if (!request.user.firm_id) {
       return reply.status(403).send({ error: 'Forbidden: User is not associated with an active firm/tenant.' });
     }
   };

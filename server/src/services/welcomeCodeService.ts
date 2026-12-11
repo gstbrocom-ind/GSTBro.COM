@@ -590,6 +590,14 @@ export async function provisionCaFirmOnRegistration(
       .maybeSingle();
 
     if (existingFirm) {
+      await supabase
+        .from('users')
+        .update({
+          role: 'FIRM_OWNER',
+          firm_id: existingFirm.id,
+          firm_role: 'FIRM_OWNER',
+        })
+        .eq('id', user.id);
       return { firmId: existingFirm.id, firmName: existingFirm.name };
     }
 
