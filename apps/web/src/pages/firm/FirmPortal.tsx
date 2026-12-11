@@ -1,10 +1,16 @@
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
+import * as pdfjsLib from 'pdfjs-dist';
+import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { apiFetch, clearToken, getToken } from '../../lib/api';
+import { API_URL } from '../../seo/meta.config';
 import { useAuth } from '../../context/AuthContext';
 import { PortalLoadingSkeleton } from '../../components/PortalLoadingSkeleton';
 import { InvoiceDashboard } from '../app/invoice/InvoiceDashboard';
 import { DayOneOnboardingModal } from './DayOneOnboardingModal';
+import { ImageCropperModal } from '../../../../admin/src/components/ImageCropperModal';
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
 
 type FirmProfile = {
   id: string;
@@ -496,6 +502,99 @@ export function FirmPortal() {
   const [savingPermissions, setSavingPermissions] = useState(false);
   const [brandingError, setBrandingError] = useState<string | null>(null);
   const [permissionsError, setPermissionsError] = useState<string | null>(null);
+  const [cropperTarget, setCropperTarget] = useState<'logo' | 'stamp' | null>(null);
+  const [cropperImageSrc, setCropperImageSrc] = useState<string | null>(null);
+  const [uploadingAssetTarget, setUploadingAssetTarget] = useState<'logo' | 'stamp' | null>(null);
+  const logoFileInputRef = useRef<HTMLInputElement | null>(null);
+  const stampFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const renderPdfFirstPageToDataUrl = async (file: File): Promise<string> => {
+    const arrayBuffer = await file.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+    const page = await pdf.getPage(1);
+    const viewport = page.getViewport({ scale: 2.0 });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.ceil(viewport.width);
+    canvas.height = Math.ceil(viewport.height);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Unable to create canvas context for PDF preview');
+    await page.render({ canvasContext: ctx, canvas, viewport }).promise;
+    return canvas.toDataURL('image/png');
+  };
+
+  const handleSelectBrandingFile = async (target: 'logo' | 'stamp', file?: File | null) => {
+    if (!file) return;
+    setBrandingError(null);
+    try {
+      let dataUrl: string;
+      if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+        dataUrl = await renderPdfFirstPageToDataUrl(file);
+      } else if (file.type.startsWith('image/')) {
+        dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error('Failed to read selected image file'));
+          reader.readAsDataURL(file);
+        });
+      } else {
+        setBrandingError('Please upload an image (PNG, JPG, WebP, SVG) or PDF file.');
+        return;
+      }
+      setCropperTarget(target);
+      setCropperImageSrc(dataUrl);
+    } catch (err: any) {
+      setBrandingError(err?.message || 'Unable to process selected file');
+    }
+  };
+
+  const handleCropAndUpload = async (blob: Blob) => {
+    if (!cropperTarget) return;
+    const target = cropperTarget;
+    setUploadingAssetTarget(target);
+    setBrandingError(null);
+    try {
+      const formData = new FormData();
+      formData.append('file', blob, `${target}-${Date.now()}.png`);
+      const token = getToken();
+      const uploadRes = await fetch(`${API_URL}/api/firm/upload-asset`, {
+        method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        credentials: 'include',
+        body: formData,
+      });
+      const uploadJson = await uploadRes.json().catch(() => ({}));
+      if (!uploadRes.ok || !uploadJson.url) {
+        throw new Error(uploadJson.error || 'Failed to upload cropped image');
+      }
+
+      const nextForm = {
+        ...settingsForm,
+        ...(target === 'logo'
+          ? { logo_url: uploadJson.url }
+          : { stamp_signature_url: uploadJson.url }),
+      };
+      setSettingsForm(nextForm);
+
+      const saveRes = await apiFetch<{ success: boolean; firm: FirmProfile }>('/api/firm/profile', {
+        method: 'PUT',
+        body: JSON.stringify(nextForm),
+      });
+      if (saveRes.success && saveRes.firm) {
+        setFirm(saveRes.firm);
+        showNotification(
+          target === 'logo'
+            ? 'Firm logo cropped, uploaded, and saved!'
+            : 'Stamp / signature cropped, uploaded, and saved!'
+        );
+      }
+      setCropperTarget(null);
+      setCropperImageSrc(null);
+    } catch (err: any) {
+      setBrandingError(err?.message || 'Failed to save cropped asset');
+    } finally {
+      setUploadingAssetTarget(null);
+    }
+  };
 
   // Handover form state
   const [handoverForm, setHandoverForm] = useState({
@@ -4542,14 +4641,54 @@ export function FirmPortal() {
                 </div>
 
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Firm Logo URL</label>
-                  <input
-                    type="text"
-                    placeholder="https://.../logo.png"
-                    value={settingsForm.logo_url}
-                    onChange={(e) => setSettingsForm({ ...settingsForm, logo_url: e.target.value })}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
-                  />
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Firm Logo (Image or PDF)</label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {settingsForm.logo_url && (
+                      <img
+                        src={settingsForm.logo_url}
+                        alt="Logo"
+                        className="w-9 h-9 rounded-lg object-contain bg-white/10 p-0.5 border border-slate-700 shrink-0"
+                      />
+                    )}
+                    <input
+                      type="text"
+                      placeholder="https://.../logo.png or upload Image/PDF"
+                      value={settingsForm.logo_url}
+                      onChange={(e) => setSettingsForm({ ...settingsForm, logo_url: e.target.value })}
+                      className="flex-1 min-w-[180px] bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
+                    />
+                    <input
+                      ref={logoFileInputRef}
+                      type="file"
+                      accept="image/*,.pdf,application/pdf"
+                      className="hidden"
+                      onChange={(e) => {
+                        handleSelectBrandingFile('logo', e.target.files?.[0]);
+                        e.target.value = '';
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={!isFirmAdmin || uploadingAssetTarget === 'logo'}
+                      onClick={() => logoFileInputRef.current?.click()}
+                      className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-blue-300 border border-slate-700 text-xs font-bold transition cursor-pointer disabled:opacity-50 shrink-0"
+                    >
+                      {uploadingAssetTarget === 'logo' ? 'Uploading...' : '📤 Upload Image / PDF'}
+                    </button>
+                    {settingsForm.logo_url && (
+                      <button
+                        type="button"
+                        disabled={!isFirmAdmin}
+                        onClick={() => {
+                          setCropperTarget('logo');
+                          setCropperImageSrc(settingsForm.logo_url);
+                        }}
+                        className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 text-xs font-bold transition cursor-pointer shrink-0"
+                      >
+                        ✂️ Crop
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <div>
@@ -4581,15 +4720,55 @@ export function FirmPortal() {
                   />
                 </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Stamp / Signature URL</label>
-                  <input
-                    type="text"
-                    placeholder="https://.../stamp.png"
-                    value={settingsForm.stamp_signature_url}
-                    onChange={(e) => setSettingsForm({ ...settingsForm, stamp_signature_url: e.target.value })}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
-                  />
+                <div className="sm:col-span-2 lg:col-span-1">
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Stamp / Signature (Image or PDF)</label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {settingsForm.stamp_signature_url && (
+                      <img
+                        src={settingsForm.stamp_signature_url}
+                        alt="Stamp / Signature"
+                        className="w-9 h-9 rounded-lg object-contain bg-white/10 p-0.5 border border-slate-700 shrink-0"
+                      />
+                    )}
+                    <input
+                      type="text"
+                      placeholder="https://.../stamp.png or upload"
+                      value={settingsForm.stamp_signature_url}
+                      onChange={(e) => setSettingsForm({ ...settingsForm, stamp_signature_url: e.target.value })}
+                      className="flex-1 min-w-[140px] bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
+                    />
+                    <input
+                      ref={stampFileInputRef}
+                      type="file"
+                      accept="image/*,.pdf,application/pdf"
+                      className="hidden"
+                      onChange={(e) => {
+                        handleSelectBrandingFile('stamp', e.target.files?.[0]);
+                        e.target.value = '';
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={!isFirmAdmin || uploadingAssetTarget === 'stamp'}
+                      onClick={() => stampFileInputRef.current?.click()}
+                      className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-blue-300 border border-slate-700 text-xs font-bold transition cursor-pointer disabled:opacity-50 shrink-0"
+                    >
+                      {uploadingAssetTarget === 'stamp' ? 'Uploading...' : '📤 Upload Image / PDF'}
+                    </button>
+                    {settingsForm.stamp_signature_url && (
+                      <button
+                        type="button"
+                        disabled={!isFirmAdmin}
+                        onClick={() => {
+                          setCropperTarget('stamp');
+                          setCropperImageSrc(settingsForm.stamp_signature_url);
+                        }}
+                        className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 text-xs font-bold transition cursor-pointer shrink-0"
+                      >
+                        ✂️ Crop
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -6419,6 +6598,19 @@ export function FirmPortal() {
           </div>
         </div>
       )}
+
+      <ImageCropperModal
+        isOpen={Boolean(cropperTarget && cropperImageSrc)}
+        onClose={() => {
+          setCropperTarget(null);
+          setCropperImageSrc(null);
+        }}
+        imageSrc={cropperImageSrc}
+        title={cropperTarget === 'stamp' ? 'Crop & Save Firm Stamp / Signature' : 'Crop & Save Firm Logo'}
+        aspectRatio="free"
+        targetType="logo"
+        onCropComplete={handleCropAndUpload}
+      />
     </div>
   );
 }

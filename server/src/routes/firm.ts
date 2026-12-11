@@ -10,6 +10,7 @@ import { generateCaOnboardingDocKit } from '../services/caDocumentTemplates.js';
 import { getDriveService } from '../services/googleDrive.js';
 import { google } from 'googleapis';
 import { env } from '../config/env.js';
+import { uploadToCloudinary } from '../services/cloudinaryService.js';
 
 function extractDriveFolderId(input: string): string {
   const trimmed = input.trim();
@@ -248,6 +249,26 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
           brand_color: (data as any).brand_color ?? b.brand_color ?? '#2563eb',
         },
       });
+    });
+
+    // 2a. Upload Firm Branding Asset (Logo / Stamp & Signature)
+    firmScope.post('/api/firm/upload-asset', { preHandler: [requireFirmAdmin()] }, async (request, reply) => {
+      const firmId = request.user.firm_id!;
+      const file = await request.file();
+      if (!file) {
+        return reply.status(400).send({ error: 'No file uploaded' });
+      }
+      const buffer = await file.toBuffer();
+      try {
+        const { url } = await uploadToCloudinary(buffer, {
+          folder: `gstbro/firms/${firmId}`,
+        });
+        return reply.send({ success: true, url });
+      } catch {
+        const mime = file.mimetype || 'image/png';
+        const base64 = `data:${mime};base64,${buffer.toString('base64')}`;
+        return reply.send({ success: true, url: base64 });
+      }
     });
 
     // ==========================================
