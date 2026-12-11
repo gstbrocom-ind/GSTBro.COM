@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useTheme } from '../context/ThemeContext';
 import {
   getStoredConsent,
@@ -10,26 +10,72 @@ import {
 
 interface CookieConsentBannerProps {
   introActive?: boolean;
+  onBlockingChange?: (blocking: boolean) => void;
+  onConsentResolved?: () => void;
 }
 
-export function CookieConsentBanner({ introActive = false }: CookieConsentBannerProps) {
+export function CookieConsentBanner({
+  introActive = false,
+  onBlockingChange,
+  onConsentResolved,
+}: CookieConsentBannerProps) {
   const { isLight } = useTheme();
+  const location = useLocation();
   const [bannerVisible, setBannerVisible] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [analyticsEnabled, setAnalyticsEnabled] = useState(true);
   const [marketingEnabled, setMarketingEnabled] = useState(true);
 
-  useEffect(() => {
-    if (typeof window === 'undefined' || isSearchCrawler()) return;
+  const isBypassRoute =
+    location.pathname.startsWith('/privacy') ||
+    location.pathname.startsWith('/terms') ||
+    location.pathname.startsWith('/refund-policy') ||
+    location.pathname.startsWith('/admin') ||
+    location.pathname.startsWith('/firm') ||
+    location.pathname.startsWith('/login') ||
+    location.pathname.startsWith('/signup') ||
+    location.pathname.startsWith('/forgot-password');
 
-    const existing = getStoredConsent();
-    if (!existing) {
-      setBannerVisible(true);
-    } else {
-      setAnalyticsEnabled(existing.analytics);
-      setMarketingEnabled(existing.marketing);
+  // Notify parent when mandatory cookie gate is active
+  useEffect(() => {
+    const blocking = (bannerVisible || modalOpen) && !isBypassRoute;
+    onBlockingChange?.(blocking);
+  }, [bannerVisible, modalOpen, isBypassRoute, onBlockingChange]);
+
+  // Lock body scroll while mandatory cookie modal is open
+  useEffect(() => {
+    const blocking = (bannerVisible || modalOpen) && !isBypassRoute;
+    if (blocking) {
+      const prev = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+      return () => {
+        document.body.style.overflow = prev;
+      };
+    }
+  }, [bannerVisible, modalOpen, isBypassRoute]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || isSearchCrawler()) {
+      onConsentResolved?.();
+      return;
     }
 
+    const existing = getStoredConsent();
+    if (existing) {
+      setAnalyticsEnabled(existing.analytics);
+      setMarketingEnabled(existing.marketing);
+      setBannerVisible(false);
+      onConsentResolved?.();
+    } else if (!introActive && !isBypassRoute) {
+      // Wait 3 seconds after entry theme finishes before showing mandatory cookie modal
+      const timer = setTimeout(() => {
+        setBannerVisible(true);
+      }, 3000);
+      return () => clearTimeout(timer);
+    }
+  }, [introActive, isBypassRoute, onConsentResolved]);
+
+  useEffect(() => {
     const handleOpenSettings = () => {
       const current = getStoredConsent();
       if (current) {
@@ -52,6 +98,7 @@ export function CookieConsentBanner({ introActive = false }: CookieConsentBanner
     setMarketingEnabled(true);
     setBannerVisible(false);
     setModalOpen(false);
+    onConsentResolved?.();
   };
 
   const handleRejectNonEssential = () => {
@@ -60,40 +107,48 @@ export function CookieConsentBanner({ introActive = false }: CookieConsentBanner
     setMarketingEnabled(false);
     setBannerVisible(false);
     setModalOpen(false);
+    onConsentResolved?.();
   };
 
   const handleSaveCustom = () => {
     saveCookieConsent({ analytics: analyticsEnabled, marketing: marketingEnabled });
     setBannerVisible(false);
     setModalOpen(false);
+    onConsentResolved?.();
   };
 
   if (introActive && !modalOpen) return null;
 
   return (
     <>
-      {bannerVisible && !modalOpen && (
-        <aside
+      {bannerVisible && !modalOpen && !isBypassRoute && (
+        <div
+          role="dialog"
+          aria-modal="true"
           aria-label="Cookie and Privacy Consent"
-          className="fixed bottom-4 left-4 right-4 sm:left-6 sm:right-auto sm:max-w-lg z-50"
+          className="fixed inset-0 z-[70] bg-slate-950/70 backdrop-blur-md flex items-center justify-center p-4"
         >
           <div
-            className={`rounded-2xl border p-5 shadow-2xl backdrop-blur-md transition-colors ${
+            className={`w-full max-w-lg rounded-2xl border p-6 shadow-2xl transition-colors ${
               isLight
-                ? 'bg-white/95 border-slate-200 text-slate-800 shadow-slate-900/15'
-                : 'bg-slate-900/95 border-slate-700 text-slate-100 shadow-black/50'
+                ? 'bg-white border-slate-200 text-slate-800 shadow-slate-900/20'
+                : 'bg-slate-900 border-slate-700 text-slate-100 shadow-black/60'
             }`}
           >
             <div className="flex items-start justify-between gap-3 mb-2">
               <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
-                <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
                 Cookies &amp; DPDP Privacy Notice
               </div>
             </div>
 
+            <h2 className={`text-base sm:text-lg font-extrabold mb-2 ${isLight ? 'text-slate-900' : 'text-white'}`}>
+              Manage Your Cookie Preferences
+            </h2>
+
             <p className={`text-xs sm:text-sm leading-relaxed mb-4 ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
               We use essential cookies for security and login, and optional analytics cookies to improve our GST
-              services. By clicking &ldquo;Accept All&rdquo;, you consent to optional cookies under our{' '}
+              services. Please choose your cookie preference to continue to GSTBro under our{' '}
               <Link to="/privacy" className="font-semibold text-blue-600 dark:text-blue-400 underline">
                 Privacy Notice
               </Link>{' '}
@@ -108,14 +163,14 @@ export function CookieConsentBanner({ introActive = false }: CookieConsentBanner
               <button
                 type="button"
                 onClick={handleAcceptAll}
-                className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-blue-600 hover:bg-blue-500 transition-colors cursor-pointer"
+                className="px-4 py-2.5 rounded-xl text-xs font-bold text-white bg-blue-600 hover:bg-blue-500 transition-colors cursor-pointer"
               >
                 Accept All
               </button>
               <button
                 type="button"
                 onClick={handleRejectNonEssential}
-                className={`px-4 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                className={`px-4 py-2.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
                   isLight
                     ? 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-300'
                     : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
@@ -134,12 +189,12 @@ export function CookieConsentBanner({ introActive = false }: CookieConsentBanner
               </button>
             </div>
           </div>
-        </aside>
+        </div>
       )}
 
       {modalOpen && (
         <div
-          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs"
+          className="fixed inset-0 z-[75] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-md"
           role="dialog"
           aria-modal="true"
           aria-labelledby="cookie-preferences-title"

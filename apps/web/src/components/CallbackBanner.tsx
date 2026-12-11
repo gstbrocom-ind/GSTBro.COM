@@ -7,10 +7,11 @@ import { API_URL } from '../seo/meta.config';
 
 interface CallbackBannerProps {
   introActive: boolean;
+  consentResolved?: boolean;
   onVisibilityChange?: (visible: boolean) => void;
 }
 
-export function CallbackBanner({ introActive, onVisibilityChange }: CallbackBannerProps) {
+export function CallbackBanner({ introActive, consentResolved = true, onVisibilityChange }: CallbackBannerProps) {
   const settings = useSettings();
   const location = useLocation();
   const { theme } = useTheme();
@@ -59,7 +60,7 @@ export function CallbackBanner({ introActive, onVisibilityChange }: CallbackBann
       timerRef.current = null;
     }
 
-    if (!enabled || isExcludedRoute || introActive) {
+    if (!enabled || isExcludedRoute || introActive || !consentResolved) {
       setVisible(false);
       return;
     }
@@ -75,7 +76,7 @@ export function CallbackBanner({ introActive, onVisibilityChange }: CallbackBann
       }
     } catch {}
 
-    // Start delay timer after Brand Intro completes
+    // Start delay timer ONLY after Brand Intro and Cookie Consent complete
     const ms = Math.max(1, delaySeconds) * 1000;
     timerRef.current = setTimeout(() => {
       setVisible(true);
@@ -87,7 +88,7 @@ export function CallbackBanner({ introActive, onVisibilityChange }: CallbackBann
         timerRef.current = null;
       }
     };
-  }, [enabled, isExcludedRoute, introActive, delaySeconds, location.pathname]);
+  }, [enabled, isExcludedRoute, introActive, consentResolved, delaySeconds, location.pathname]);
 
   // Lock background body scroll while the center modal is active
   useEffect(() => {

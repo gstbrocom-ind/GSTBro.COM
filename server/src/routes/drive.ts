@@ -94,6 +94,75 @@ export async function driveRoutes(app: FastifyInstance) {
     }
   );
 
+  app.patch(
+    '/api/admin/clients/:id',
+    { preHandler: [authenticate, requireRole('ADMIN')] },
+    async (request, reply) => {
+      const { id } = z.object({ id: uuidParamSchema }).parse(request.params);
+      const body = z
+        .object({
+          email: z.string().trim().email('Enter a valid email address').max(255),
+          name: z.string().trim().min(2, 'Name is required').max(100).optional(),
+          phone: z.string().trim().max(20).optional(),
+        })
+        .strict()
+        .parse(request.body);
+
+      const normalizedEmail = body.email.toLowerCase().trim();
+
+      const { data: existingClient } = await supabase
+        .from('users')
+        .select('id, email, name, role')
+        .eq('id', id)
+        .eq('role', 'CLIENT')
+        .maybeSingle();
+
+      if (!existingClient) {
+        return reply.status(404).send({ error: 'Client account not found' });
+      }
+
+      const { data: conflict } = await supabase
+        .from('users')
+        .select('id')
+        .eq('email', normalizedEmail)
+        .neq('id', id)
+        .maybeSingle();
+
+      if (conflict) {
+        return reply.status(409).send({ error: 'Another account is already using this email address.' });
+      }
+
+      const updateFields: Record<string, unknown> = { email: normalizedEmail };
+      if (body.name) updateFields.name = sanitizeText(body.name, 100);
+      if (body.phone !== undefined) updateFields.phone = body.phone ? sanitizeText(body.phone, 20) : null;
+
+      const { data: updated, error } = await supabase
+        .from('users')
+        .update(updateFields)
+        .eq('id', id)
+        .eq('role', 'CLIENT')
+        .select('id, name, email, phone, business_name, gstin, state')
+        .single();
+
+      if (error || !updated) {
+        return reply.status(500).send({ error: error?.message || 'Failed to update client email' });
+      }
+
+      await logActivity(request, {
+        actionType: 'UPDATE',
+        actionCategory: 'CHANGED',
+        resourceType: 'user',
+        resourceId: id,
+        clientUserId: id,
+        clientName: updated.name,
+        description: `Updated client login email from ${existingClient.email} to ${normalizedEmail}`,
+        details: { previousEmail: existingClient.email, newEmail: normalizedEmail },
+      }).catch(() => {});
+
+      return { client: updated };
+    }
+  );
+
   app.delete(
     '/api/admin/clients/:id',
     { preHandler: [authenticate, requireRole('ADMIN')] },

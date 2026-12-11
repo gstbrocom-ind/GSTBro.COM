@@ -1003,6 +1003,10 @@ export function LeadsPage() {
 // -------------------------------------------------------------
 export function ClientsPage() {
   const [clients, setClients] = useState<ClientSummary[]>([]);
+  const [editingEmailClient, setEditingEmailClient] = useState<ClientSummary | null>(null);
+  const [newEmailInput, setNewEmailInput] = useState('');
+  const [savingEmail, setSavingEmail] = useState(false);
+  const [emailModalError, setEmailModalError] = useState<string | null>(null);
   const [team, setTeam] = useState<{ id: string; name: string }[]>([]);
   const [assignments, setAssignments] = useState<Record<string, string>>({});
   const [search, setSearch] = useState('');
@@ -1052,6 +1056,31 @@ export function ClientsPage() {
       showStatus('Client account deleted');
     } catch (error) {
       showStatus(error instanceof Error ? error.message : 'Failed to delete client', 'error');
+    }
+  };
+
+  const handleSaveClientEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingEmailClient) return;
+    setSavingEmail(true);
+    setEmailModalError(null);
+    try {
+      const res = await api<{ client: ClientSummary }>(`/api/admin/clients/${editingEmailClient.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ email: newEmailInput.trim().toLowerCase() }),
+      });
+      if (res.client) {
+        setClients((curr) =>
+          curr.map((c) => (c.id === editingEmailClient.id ? { ...c, email: res.client.email } : c))
+        );
+        showStatus(`Updated login email for ${editingEmailClient.business_name || editingEmailClient.name} to ${res.client.email}`);
+        setEditingEmailClient(null);
+        setNewEmailInput('');
+      }
+    } catch (error) {
+      setEmailModalError(error instanceof Error ? error.message : 'Failed to update client email');
+    } finally {
+      setSavingEmail(false);
     }
   };
 
@@ -1124,7 +1153,21 @@ export function ClientsPage() {
                       <span className="text-[11px] text-slate-400">({client.name})</span>
                     )}
                   </div>
-                  <p className="text-xs text-slate-400">{client.email}</p>
+                  <div className="flex items-center gap-2">
+                    <p className="text-xs text-slate-400">{client.email}</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingEmailClient(client);
+                        setNewEmailInput(client.email);
+                        setEmailModalError(null);
+                      }}
+                      className="text-[11px] font-semibold text-blue-600 hover:text-blue-800 hover:underline cursor-pointer"
+                      title="Change client login email"
+                    >
+                      Edit Email
+                    </button>
+                  </div>
                   <div className="flex items-center gap-2 mt-1">
                     <span className="text-[10px] font-mono font-medium bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">
                       {client.gstin ?? 'No GSTIN'}
@@ -1196,6 +1239,75 @@ export function ClientsPage() {
           </div>
         )}
       </div>
+
+      {/* Edit Client Email Modal */}
+      {editingEmailClient && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSaveClientEmail}
+            className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Change Client Login Email</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {editingEmailClient.business_name || editingEmailClient.name}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingEmailClient(null)}
+                className="text-slate-400 hover:text-slate-700 font-bold text-sm cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            {emailModalError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+                {emailModalError}
+              </div>
+            )}
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 mb-1">Current Email</label>
+                <p className="text-xs font-mono text-slate-700 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+                  {editingEmailClient.email}
+                </p>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">New Login Email</label>
+                <input
+                  type="email"
+                  required
+                  placeholder="client@company.com"
+                  value={newEmailInput}
+                  onChange={(e) => setNewEmailInput(e.target.value)}
+                  className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                />
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-slate-100 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingEmailClient(null)}
+                className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingEmail}
+                className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+              >
+                {savingEmail ? 'Saving...' : 'Save New Email'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

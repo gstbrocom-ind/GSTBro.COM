@@ -80,14 +80,24 @@ function AppShell() {
 
   const [callbackModalOpen, setCallbackModalOpen] = useState(false);
   const [strategyModalOpen, setStrategyModalOpen] = useState(false);
-  const isAnyModalOpen = callbackModalOpen || strategyModalOpen;
+  const [cookieBlocking, setCookieBlocking] = useState(false);
+  const [consentResolved, setConsentResolved] = useState(false);
+  const isAnyModalOpen = callbackModalOpen || strategyModalOpen || cookieBlocking;
 
   return (
     <>
       <BrandIntroOverlay onIntroActiveChange={setIntroActive} />
-      <CallbackBanner introActive={introActive} onVisibilityChange={setCallbackModalOpen} />
+      <CallbackBanner
+        introActive={introActive}
+        consentResolved={consentResolved}
+        onVisibilityChange={setCallbackModalOpen}
+      />
       <StrategyCallModal onVisibilityChange={setStrategyModalOpen} />
-      <CookieConsentBanner introActive={introActive} />
+      <CookieConsentBanner
+        introActive={introActive}
+        onBlockingChange={setCookieBlocking}
+        onConsentResolved={() => setConsentResolved(true)}
+      />
       <div
         id="main-app-container"
         className={
