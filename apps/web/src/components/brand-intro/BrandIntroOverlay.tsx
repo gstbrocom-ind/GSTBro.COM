@@ -38,6 +38,7 @@ export function BrandIntroOverlay({
   const [animStep, setAnimStep] = useState<number>(0);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const startedRef = useRef(false);
+  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
   // Check if brand intro is enabled globally in settings
   const introConfig = settings?.brandIntro;
@@ -45,17 +46,13 @@ export function BrandIntroOverlay({
   const rawTheme = forcedThemeId || introConfig?.theme || 'corporate';
   const durationSec = Math.max(2.5, Math.min(6.0, introConfig?.duration || 3.5));
 
-  // Lock the active theme once started so it never switches themes mid-flight
-  const activeThemeRef = useRef<FestivalThemeConfig | null>(null);
-  if (!activeThemeRef.current || preview) {
-    activeThemeRef.current = forcedThemeId && FESTIVAL_THEMES[forcedThemeId]
+  const activeTheme: FestivalThemeConfig =
+    forcedThemeId && FESTIVAL_THEMES[forcedThemeId]
       ? FESTIVAL_THEMES[forcedThemeId]
       : resolveActiveTheme(rawTheme);
-  }
-  const activeTheme: FestivalThemeConfig = activeThemeRef.current;
 
-  const displayGreeting = introConfig?.title || activeTheme.greeting;
-  const displayTagline = introConfig?.subtitle || activeTheme.tagline;
+  const displayGreeting = introConfig?.title?.trim() || activeTheme.greeting;
+  const displayTagline = introConfig?.subtitle?.trim() || introConfig?.tagline?.trim() || activeTheme.tagline;
 
   // Sync active status to parent
   useEffect(() => {
@@ -149,24 +146,32 @@ export function BrandIntroOverlay({
       return;
     }
 
+    // Clear any prior timers (e.g. in preview mode when switching themes)
+    timersRef.current.forEach(clearTimeout);
+    timersRef.current = [];
+
     // Display overlay
     setVisible(true);
+    setAnimStep(0);
 
-    // Staggered cinematic sequence
-    const t1 = setTimeout(() => setAnimStep(1), 180);  // FX & Light trails emerge
-    const t2 = setTimeout(() => setAnimStep(2), 650);  // Logo & Domain reveal
-    const t3 = setTimeout(() => setAnimStep(3), 1350); // Greeting, Flags & Taglines
-    const tAuto = setTimeout(() => {
-      dismiss();
-    }, durationSec * 1000);
-
-    return () => {
-      clearTimeout(t1);
-      clearTimeout(t2);
-      clearTimeout(t3);
-      clearTimeout(tAuto);
-    };
+    // Staggered cinematic sequence (fast & crisp so all texts appear well before dismiss)
+    timersRef.current.push(
+      setTimeout(() => setAnimStep(1), 80),
+      setTimeout(() => setAnimStep(2), 280),
+      setTimeout(() => setAnimStep(3), 550),
+      setTimeout(() => {
+        dismiss();
+      }, durationSec * 1000)
+    );
   }, [settings, isEnabled, durationSec, preview, forcedThemeId]);
+
+  // Clean up sequence timers only on unmount
+  useEffect(() => {
+    return () => {
+      timersRef.current.forEach(clearTimeout);
+      timersRef.current = [];
+    };
+  }, []);
 
   // Clean up barrier class on component mount and unmount
   useEffect(() => {
@@ -479,7 +484,7 @@ export function BrandIntroOverlay({
 
         {/* Greeting & Tagline */}
         <div
-          className={`space-y-1.5 sm:space-y-2 transition-all duration-700 delay-400 transform ${
+          className={`space-y-1.5 sm:space-y-2 transition-all duration-500 delay-150 transform ${
             animStep >= 3
               ? 'opacity-100 translate-y-0'
               : 'opacity-0 translate-y-4'
