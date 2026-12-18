@@ -945,7 +945,7 @@ export function SingleInvoicePage({
               </p>
             </div>
 
-            <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 grid grid-cols-2 gap-3 text-left">
+            <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-3 text-left">
               <div>
                 <span className="text-[10px] text-slate-400 font-bold uppercase block">Taxable Value</span>
                 <span className="font-mono font-bold text-slate-900">

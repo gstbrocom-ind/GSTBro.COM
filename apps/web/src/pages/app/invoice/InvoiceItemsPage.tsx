@@ -271,7 +271,7 @@ export function InvoiceItemsPage({ vendorId }: { vendorId?: string }) {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">HSN / SAC Code *</label>
                   <input
@@ -315,7 +315,7 @@ export function InvoiceItemsPage({ vendorId }: { vendorId?: string }) {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Minimum Price (₹) *</label>
                   <input

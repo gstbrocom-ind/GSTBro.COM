@@ -250,9 +250,95 @@ export function InvoiceListPage({
         </div>
       </div>
 
-      {/* Invoices List Table */}
+      {/* Invoices List: Desktop Table + Mobile Stacked Cards */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
+        {/* Mobile Card View */}
+        <div className="md:hidden divide-y divide-slate-100">
+          {invoices.map((inv) => {
+            const totalTax = inv.cgst_total + inv.sgst_total + inv.igst_total;
+            return (
+              <div key={inv.id} className="p-4 space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-mono font-bold text-sm text-blue-700">{inv.invoice_number}</div>
+                    <div className="font-bold text-slate-900 text-sm truncate mt-0.5">{inv.buyer_name}</div>
+                    <div className="text-[11px] text-slate-500 font-mono mt-0.5">
+                      {inv.invoice_date} · {inv.buyer_gstin || 'B2C'}
+                    </div>
+                  </div>
+                  <span
+                    className={`shrink-0 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                      inv.status === 'ACTIVE'
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : 'bg-red-100 text-red-800'
+                    }`}
+                  >
+                    {inv.status}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 bg-slate-50 p-2.5 rounded-xl border border-slate-200/70 text-center">
+                  <div>
+                    <span className="block text-[10px] uppercase text-slate-500 font-semibold">Taxable</span>
+                    <strong className="text-xs font-mono text-slate-800">₹{Number(inv.taxable_total).toLocaleString('en-IN')}</strong>
+                  </div>
+                  <div>
+                    <span className="block text-[10px] uppercase text-slate-500 font-semibold">Taxes</span>
+                    <strong className="text-xs font-mono text-amber-700">₹{totalTax.toLocaleString('en-IN')}</strong>
+                  </div>
+                  <div>
+                    <span className="block text-[10px] uppercase text-slate-500 font-semibold">Total</span>
+                    <strong className="text-xs font-mono font-bold text-slate-900">₹{Number(inv.grand_total).toLocaleString('en-IN')}</strong>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    onClick={() => handleViewInvoice(inv)}
+                    className="flex-1 py-2 px-3 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-xl text-center cursor-pointer"
+                  >
+                    View &amp; Print
+                  </button>
+                  <a
+                    href={getWhatsAppUrl(inv)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="py-2 px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold rounded-xl text-center"
+                  >
+                    WhatsApp
+                  </a>
+                  {inv.status === 'ACTIVE' && (
+                    <>
+                      <button
+                        onClick={() => {
+                          setCnModalInv(inv);
+                          setCnAmount(Number(inv.grand_total));
+                        }}
+                        className="py-2 px-3 bg-purple-50 hover:bg-purple-100 text-purple-700 text-xs font-bold rounded-xl cursor-pointer"
+                      >
+                        Credit Note
+                      </button>
+                      <button
+                        onClick={() => setCancelModalInv(inv)}
+                        className="py-2 px-3 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold rounded-xl cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+          {!invoices.length && !loading && (
+            <div className="py-12 text-center text-slate-400 text-xs px-4">
+              No invoices found. Generate invoices from the Generator tab.
+            </div>
+          )}
+        </div>
+
+        {/* Desktop Table View */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-xs text-left">
             <thead className="bg-slate-100/60 text-slate-600 font-semibold border-b border-slate-200 uppercase text-[11px]">
               <tr>

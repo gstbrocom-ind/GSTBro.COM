@@ -515,7 +515,7 @@ export function InvoiceTemplatePage({ vendorId }: { vendorId?: string }) {
 
                   {/* Logo Dimensions & Alignment Controls */}
                   <div className="pt-2 border-t border-slate-200 space-y-3">
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="block font-semibold text-slate-700 mb-1">
                           Logo Width: {tpl.logo_width || 75}px
@@ -546,7 +546,7 @@ export function InvoiceTemplatePage({ vendorId }: { vendorId?: string }) {
 
                     <div>
                       <label className="block font-semibold text-slate-700 mb-1">Logo Alignment</label>
-                      <div className="grid grid-cols-3 gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         {[
                           { val: 'top-left', lbl: 'Left Align' },
                           { val: 'top-center', lbl: 'Center Align' },
@@ -769,7 +769,7 @@ export function InvoiceTemplatePage({ vendorId }: { vendorId?: string }) {
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block font-semibold text-slate-700 mb-1">Invoice # Label</label>
                       <input
@@ -809,7 +809,7 @@ export function InvoiceTemplatePage({ vendorId }: { vendorId?: string }) {
                       />
                     </div>
 
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="block font-semibold text-slate-700 mb-1">Document Copy Badge</label>
                         <input
@@ -832,7 +832,7 @@ export function InvoiceTemplatePage({ vendorId }: { vendorId?: string }) {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="block font-semibold text-slate-700 mb-1">Ref #1 Label (e.g. PO/WO/LR/DL)</label>
                         <input
@@ -855,7 +855,7 @@ export function InvoiceTemplatePage({ vendorId }: { vendorId?: string }) {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="block font-semibold text-slate-700 mb-1">Ref #2 Label (e.g. E-Way/Cashier)</label>
                         <input
@@ -878,7 +878,7 @@ export function InvoiceTemplatePage({ vendorId }: { vendorId?: string }) {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="block font-semibold text-slate-700 mb-1">Ref #3 Label (e.g. Vehicle/Payment)</label>
                         <input
@@ -901,7 +901,7 @@ export function InvoiceTemplatePage({ vendorId }: { vendorId?: string }) {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="block font-semibold text-slate-700 mb-1">Ref #4 Label (e.g. Due Date/Route)</label>
                         <input
@@ -925,7 +925,7 @@ export function InvoiceTemplatePage({ vendorId }: { vendorId?: string }) {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block font-semibold text-slate-700 mb-1">Buyer Section Title</label>
                       <input
@@ -1093,7 +1093,7 @@ export function InvoiceTemplatePage({ vendorId }: { vendorId?: string }) {
                     <span>📏</span> Typography Sizing Scales
                   </h4>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block font-semibold text-slate-700 mb-1">
                         Invoice Title: {tpl.title_font_size || 20}px
@@ -1181,7 +1181,7 @@ export function InvoiceTemplatePage({ vendorId }: { vendorId?: string }) {
                 </div>
 
                 {/* Colors & Page Sheet Format */}
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">Primary Accent Color</label>
                     <div className="flex items-center gap-2">
@@ -1219,7 +1219,7 @@ export function InvoiceTemplatePage({ vendorId }: { vendorId?: string }) {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">Page Format Size</label>
                     <select

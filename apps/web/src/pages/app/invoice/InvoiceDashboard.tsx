@@ -63,7 +63,7 @@ export function InvoiceDashboard({ clientId }: { clientId?: string }) {
   const effectiveVendorId = selectedVendorId || user?.id || '';
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6 overflow-x-hidden">
       {/* Vendor Switcher Bar for Team, Firm, and Admin */}
       {canSwitchVendor && (
         <div className="bg-slate-900 text-white p-3.5 sm:p-4 rounded-2xl shadow flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs border border-slate-800">
@@ -98,8 +98,30 @@ export function InvoiceDashboard({ clientId }: { clientId?: string }) {
         </div>
       )}
 
-      {/* Navigation Sub-Tabs */}
-      <div className="bg-white p-1.5 sm:p-2 rounded-2xl border border-slate-200/80 shadow-sm flex overflow-x-auto scrollbar-none gap-1 sm:gap-1.5 text-xs font-semibold -mx-2 sm:mx-0 px-2 sm:px-2">
+      {/* Mobile Quick Section Switcher */}
+      <div className="sm:hidden bg-white p-2.5 rounded-2xl border border-slate-200/80 shadow-sm">
+        <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1 px-1">
+          Invoice Workspace Section
+        </label>
+        <select
+          value={activeTab}
+          onChange={(e) => setActiveTab(e.target.value as InvoiceTab)}
+          className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm font-bold text-slate-900 outline-none focus:border-blue-500"
+        >
+          <option value="SINGLE">✍️ Single Invoice</option>
+          <option value="GENERATOR">⚡ Bulk Generator</option>
+          <option value="INVOICES">🧾 Invoices Archive</option>
+          <option value="ITEMS">📦 Items Catalog</option>
+          <option value="CUSTOMERS">👥 Customers Directory</option>
+          <option value="SERIES">🔢 Series &amp; FY Numbering</option>
+          <option value="TEMPLATES">🎨 Template Designer</option>
+          <option value="PROFILE">🏢 Billing Profile</option>
+          <option value="REPORTS">📊 Reports &amp; GSTR-1</option>
+        </select>
+      </div>
+
+      {/* Desktop Navigation Sub-Tabs */}
+      <div className="hidden sm:flex bg-white p-2 rounded-2xl border border-slate-200/80 shadow-sm overflow-x-auto scrollbar-none gap-1.5 text-xs font-semibold">
         {[
           { key: 'SINGLE', label: '✍️ Single Invoice', icon: '✍️' },
           { key: 'GENERATOR', label: '⚡ Bulk Generator', icon: '⚡' },
