@@ -728,10 +728,10 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
       let { data, error } = await query;
 
       // Schema-safe fallback if FK join or extended columns aren't in schema cache
-      if (error && /column|relationship|schema cache/i.test(error.message)) {
+      if (error) {
         let fallbackQuery = supabase
           .from('users')
-          .select('id, name, email, phone, business_name, gstin, state, address, assigned_staff_id, created_at')
+          .select('*')
           .eq('firm_id', firmId)
           .eq('role', 'CLIENT');
         if (isStaff) {
@@ -755,7 +755,7 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
               staffMap.set(s.id, s);
             }
           }
-          data = data.map((c: any) => ({
+          data = data.map(({ password_hash, two_factor_secret, ...c }: any) => ({
             ...c,
             filing_stage: c.filing_stage || 'DATA_COLLECTION',
             team_group: c.team_group || 'General',
@@ -1003,17 +1003,27 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
       ]);
 
       // Schema-safe fallback if optional ICAI columns or FIRM_PARTNER enum aren't in schema cache
-      if (teamRes.error && /column|schema cache|enum/i.test(teamRes.error.message)) {
-        let fbQuery = supabase
+      if (teamRes.error) {
+        const fbRes = await supabase
           .from('users')
-          .select('id, name, email, phone, role, firm_role, team_group, created_at')
+          .select('*')
           .eq('firm_id', firmId)
-          .in('role', ['TEAM', 'FIRM_STAFF', 'FIRM_OWNER', 'ADMIN']);
-        if (isStaff) {
-          fbQuery = fbQuery.or(`id.eq.${request.user.id},firm_role.eq.FIRM_OWNER,firm_role.eq.FIRM_PARTNER,firm_role.eq.FIRM_MANAGER,role.eq.FIRM_OWNER`);
+          .neq('role', 'CLIENT')
+          .order('name', { ascending: true });
+        if (!fbRes.error && Array.isArray(fbRes.data)) {
+          const sanitized = fbRes.data.map(({ password_hash, two_factor_secret, ...u }: any) => u);
+          const rows = isStaff
+            ? sanitized.filter(
+                (u: any) =>
+                  u.id === request.user.id ||
+                  ['FIRM_OWNER', 'FIRM_PARTNER', 'FIRM_MANAGER'].includes(u.firm_role) ||
+                  ['FIRM_OWNER', 'FIRM_PARTNER'].includes(u.role)
+              )
+            : sanitized;
+          teamRes = { data: rows, error: null } as any;
+        } else {
+          teamRes = fbRes as any;
         }
-        const fbRes = await fbQuery.order('name', { ascending: true });
-        teamRes = fbRes as any;
       }
 
       if (teamRes.error) {

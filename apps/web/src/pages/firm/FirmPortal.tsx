@@ -709,8 +709,14 @@ export function FirmPortal() {
           return { firm: null };
         }),
         apiFetch<{ tasks: FirmTask[] }>('/api/firm/tasks').catch(() => ({ tasks: [] })),
-        apiFetch<{ clients: FirmClient[] }>('/api/firm/clients').catch(() => ({ clients: [] })),
-        apiFetch<{ team: TeamMember[] }>('/api/firm/team').catch(() => ({ team: [] })),
+        apiFetch<{ clients: FirmClient[] }>('/api/firm/clients').catch((e) => {
+          setLoadWarning((prev) => prev || `Clients: ${e?.message || 'failed to load'}`);
+          return { clients: [] };
+        }),
+        apiFetch<{ team: TeamMember[] }>('/api/firm/team').catch((e) => {
+          setLoadWarning((prev) => prev || `Team: ${e?.message || 'failed to load'}`);
+          return { team: [] };
+        }),
         apiFetch<{ dueDates: DueDateItem[] }>('/api/firm/due-dates').catch(() => ({ dueDates: [] })),
         apiFetch<{ tokens: DscToken[] }>('/api/firm/dsc-tokens').catch(() => ({ tokens: [] })),
         apiFetch<{ rules: RecurringRule[] }>('/api/firm/tasks/recurring-rules').catch(() => ({ rules: [] })),
