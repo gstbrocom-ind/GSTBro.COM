@@ -895,7 +895,7 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
         return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid permissions matrix' });
       }
 
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from('users')
         .update({
           ...parsed.data,
@@ -909,6 +909,23 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
           assigned_staff:assigned_staff_id(id, name, email)
         `)
         .single();
+
+      if (error && /column|relationship|schema cache/i.test(error.message)) {
+        const fbUpdate: Record<string, any> = { updated_at: new Date().toISOString() };
+        if (parsed.data.assigned_staff_id !== undefined) fbUpdate.assigned_staff_id = parsed.data.assigned_staff_id;
+        if (parsed.data.business_name !== undefined) fbUpdate.business_name = parsed.data.business_name;
+        if (parsed.data.gstin !== undefined) fbUpdate.gstin = parsed.data.gstin;
+        if (parsed.data.phone !== undefined) fbUpdate.phone = parsed.data.phone;
+        const fb = await supabase
+          .from('users')
+          .update(fbUpdate)
+          .eq('id', id)
+          .eq('firm_id', firmId)
+          .select('id, name, email, phone, business_name, gstin, state, assigned_staff_id')
+          .single();
+        data = fb.data as any;
+        error = fb.error;
+      }
 
       if (error) {
         return reply.status(500).send({ error: error.message });
@@ -976,7 +993,7 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
         teamQuery = teamQuery.or(`id.eq.${request.user.id},firm_role.eq.FIRM_OWNER,firm_role.eq.FIRM_PARTNER,firm_role.eq.FIRM_MANAGER,role.eq.FIRM_OWNER,role.eq.FIRM_PARTNER`);
       }
 
-      const [teamRes, clientsRes] = await Promise.all([
+      let [teamRes, clientsRes] = await Promise.all([
         teamQuery.order('name', { ascending: true }),
         supabase
           .from('users')
@@ -984,6 +1001,20 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
           .eq('firm_id', firmId)
           .eq('role', 'CLIENT'),
       ]);
+
+      // Schema-safe fallback if optional ICAI columns or FIRM_PARTNER enum aren't in schema cache
+      if (teamRes.error && /column|schema cache|enum/i.test(teamRes.error.message)) {
+        let fbQuery = supabase
+          .from('users')
+          .select('id, name, email, phone, role, firm_role, team_group, created_at')
+          .eq('firm_id', firmId)
+          .in('role', ['TEAM', 'FIRM_STAFF', 'FIRM_OWNER', 'ADMIN']);
+        if (isStaff) {
+          fbQuery = fbQuery.or(`id.eq.${request.user.id},firm_role.eq.FIRM_OWNER,firm_role.eq.FIRM_PARTNER,firm_role.eq.FIRM_MANAGER,role.eq.FIRM_OWNER`);
+        }
+        const fbRes = await fbQuery.order('name', { ascending: true });
+        teamRes = fbRes as any;
+      }
 
       if (teamRes.error) {
         return reply.status(500).send({ error: teamRes.error.message });
