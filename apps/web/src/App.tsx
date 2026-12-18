@@ -25,6 +25,7 @@ import {
 import { ContactPage, PricingPage, ResourcesPage, HowItWorksPage, PrivacyPage, TermsPage, AboutPage, RefundPolicyPage } from './pages/public/OtherPages';
 import { HsnSacSearchPage } from './pages/public/HsnSacSearchPage';
 import { PortalLoadingSkeleton } from './components/PortalLoadingSkeleton';
+import { ChunkErrorBoundary } from './components/ChunkErrorBoundary';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { SettingsProvider } from './context/SettingsContext';
 import { ContentProvider } from './context/ContentContext';
@@ -110,8 +111,9 @@ function AppShell() {
         }
         aria-hidden={isAnyModalOpen}
       >
-        <Suspense fallback={<PortalLoadingSkeleton />}>
-          <Routes>
+        <ChunkErrorBoundary>
+          <Suspense fallback={<PortalLoadingSkeleton />}>
+            <Routes>
             {/* Core Public Routes */}
             <Route path="/" element={<HomePage />} />
             <Route path="/about" element={<AboutPage />} />
@@ -291,8 +293,9 @@ function AppShell() {
                 </ProtectedRoute>
               }
             />
-          </Routes>
-        </Suspense>
+            </Routes>
+          </Suspense>
+        </ChunkErrorBoundary>
       </div>
     </>
   );

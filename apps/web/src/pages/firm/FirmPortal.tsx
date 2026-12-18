@@ -1,16 +1,15 @@
-import { useEffect, useState, useMemo, useRef } from 'react';
+import { useEffect, useState, useMemo, useRef, lazy, Suspense } from 'react';
 import { useNavigate } from 'react-router-dom';
-import * as pdfjsLib from 'pdfjs-dist';
-import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { apiFetch, clearToken, getToken } from '../../lib/api';
 import { API_URL } from '../../seo/meta.config';
 import { useAuth } from '../../context/AuthContext';
 import { PortalLoadingSkeleton } from '../../components/PortalLoadingSkeleton';
-import { InvoiceDashboard } from '../app/invoice/InvoiceDashboard';
 import { DayOneOnboardingModal } from './DayOneOnboardingModal';
 import { ImageCropperModal } from '../../../../admin/src/components/ImageCropperModal';
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
+const InvoiceDashboard = lazy(() =>
+  import('../app/invoice/InvoiceDashboard').then((m) => ({ default: m.InvoiceDashboard }))
+);
 
 type FirmProfile = {
   id: string;
@@ -509,6 +508,11 @@ export function FirmPortal() {
   const stampFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const renderPdfFirstPageToDataUrl = async (file: File): Promise<string> => {
+    const [pdfjsLib, workerMod] = await Promise.all([
+      import('pdfjs-dist'),
+      import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
+    ]);
+    pdfjsLib.GlobalWorkerOptions.workerSrc = workerMod.default;
     const arrayBuffer = await file.arrayBuffer();
     const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
     const page = await pdf.getPage(1);
@@ -3175,7 +3179,9 @@ export function FirmPortal() {
               </div>
             </div>
             <div className="bg-slate-950 p-4 sm:p-6 rounded-2xl border border-slate-800 shadow">
-              <InvoiceDashboard clientId={selectedInvoiceClientId || undefined} />
+              <Suspense fallback={<PortalLoadingSkeleton />}>
+                <InvoiceDashboard clientId={selectedInvoiceClientId || undefined} />
+              </Suspense>
             </div>
           </div>
         )}

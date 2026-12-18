@@ -1,15 +1,17 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, lazy, Suspense } from 'react';
 import { useAuth } from '../../../context/AuthContext';
 import { apiFetch } from '../../../lib/api';
-import { SingleInvoicePage } from './SingleInvoicePage';
-import { InvoiceGeneratorPage } from './InvoiceGeneratorPage';
-import { InvoiceListPage } from './InvoiceListPage';
-import { InvoiceItemsPage } from './InvoiceItemsPage';
-import { InvoiceCustomersPage } from './InvoiceCustomersPage';
-import { InvoiceSeriesPage } from './InvoiceSeriesPage';
-import { InvoiceTemplatePage } from './InvoiceTemplatePage';
-import { InvoiceProfilePage } from './InvoiceProfilePage';
-import { InvoiceReportsPage } from './InvoiceReportsPage';
+import { PortalLoadingSkeleton } from '../../../components/PortalLoadingSkeleton';
+
+const SingleInvoicePage = lazy(() => import('./SingleInvoicePage').then((m) => ({ default: m.SingleInvoicePage })));
+const InvoiceGeneratorPage = lazy(() => import('./InvoiceGeneratorPage').then((m) => ({ default: m.InvoiceGeneratorPage })));
+const InvoiceListPage = lazy(() => import('./InvoiceListPage').then((m) => ({ default: m.InvoiceListPage })));
+const InvoiceItemsPage = lazy(() => import('./InvoiceItemsPage').then((m) => ({ default: m.InvoiceItemsPage })));
+const InvoiceCustomersPage = lazy(() => import('./InvoiceCustomersPage').then((m) => ({ default: m.InvoiceCustomersPage })));
+const InvoiceSeriesPage = lazy(() => import('./InvoiceSeriesPage').then((m) => ({ default: m.InvoiceSeriesPage })));
+const InvoiceTemplatePage = lazy(() => import('./InvoiceTemplatePage').then((m) => ({ default: m.InvoiceTemplatePage })));
+const InvoiceProfilePage = lazy(() => import('./InvoiceProfilePage').then((m) => ({ default: m.InvoiceProfilePage })));
+const InvoiceReportsPage = lazy(() => import('./InvoiceReportsPage').then((m) => ({ default: m.InvoiceReportsPage })));
 
 export type InvoiceTab =
   | 'SINGLE'
@@ -149,31 +151,33 @@ export function InvoiceDashboard({ clientId }: { clientId?: string }) {
 
       {/* Sub-View Container */}
       <div className="transition-all">
-        {activeTab === 'SINGLE' && (
-          <SingleInvoicePage
-            vendorId={effectiveVendorId}
-            onIssued={() => setActiveTab('INVOICES')}
-            onViewArchive={() => setActiveTab('INVOICES')}
-          />
-        )}
-        {activeTab === 'GENERATOR' && (
-          <InvoiceGeneratorPage
-            vendorId={effectiveVendorId}
-            onGenerated={() => setActiveTab('INVOICES')}
-          />
-        )}
-        {activeTab === 'INVOICES' && (
-          <InvoiceListPage
-            vendorId={effectiveVendorId}
-            onNewSingleInvoice={() => setActiveTab('SINGLE')}
-          />
-        )}
-        {activeTab === 'ITEMS' && <InvoiceItemsPage vendorId={effectiveVendorId} />}
-        {activeTab === 'CUSTOMERS' && <InvoiceCustomersPage vendorId={effectiveVendorId} />}
-        {activeTab === 'SERIES' && <InvoiceSeriesPage vendorId={effectiveVendorId} />}
-        {activeTab === 'TEMPLATES' && <InvoiceTemplatePage vendorId={effectiveVendorId} />}
-        {activeTab === 'PROFILE' && <InvoiceProfilePage vendorId={effectiveVendorId} />}
-        {activeTab === 'REPORTS' && <InvoiceReportsPage vendorId={effectiveVendorId} />}
+        <Suspense fallback={<PortalLoadingSkeleton />}>
+          {activeTab === 'SINGLE' && (
+            <SingleInvoicePage
+              vendorId={effectiveVendorId}
+              onIssued={() => setActiveTab('INVOICES')}
+              onViewArchive={() => setActiveTab('INVOICES')}
+            />
+          )}
+          {activeTab === 'GENERATOR' && (
+            <InvoiceGeneratorPage
+              vendorId={effectiveVendorId}
+              onGenerated={() => setActiveTab('INVOICES')}
+            />
+          )}
+          {activeTab === 'INVOICES' && (
+            <InvoiceListPage
+              vendorId={effectiveVendorId}
+              onNewSingleInvoice={() => setActiveTab('SINGLE')}
+            />
+          )}
+          {activeTab === 'ITEMS' && <InvoiceItemsPage vendorId={effectiveVendorId} />}
+          {activeTab === 'CUSTOMERS' && <InvoiceCustomersPage vendorId={effectiveVendorId} />}
+          {activeTab === 'SERIES' && <InvoiceSeriesPage vendorId={effectiveVendorId} />}
+          {activeTab === 'TEMPLATES' && <InvoiceTemplatePage vendorId={effectiveVendorId} />}
+          {activeTab === 'PROFILE' && <InvoiceProfilePage vendorId={effectiveVendorId} />}
+          {activeTab === 'REPORTS' && <InvoiceReportsPage vendorId={effectiveVendorId} />}
+        </Suspense>
       </div>
     </div>
   );

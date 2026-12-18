@@ -1,8 +1,4 @@
 import React, { useState, useEffect, useRef } from 'react';
-import * as pdfjsLib from 'pdfjs-dist';
-import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
 
 export type AspectRatioPreset = 'free' | '1:1' | '3:1' | '4:1';
 
@@ -81,6 +77,11 @@ export function ImageCropperModal({
     if (isPdf) {
       setLoadingMsg('Rendering PDF page to high-res canvas...');
       try {
+        const [pdfjsLib, workerMod] = await Promise.all([
+          import('pdfjs-dist'),
+          import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
+        ]);
+        pdfjsLib.GlobalWorkerOptions.workerSrc = workerMod.default;
         const buffer = await file.arrayBuffer();
         const doc = await pdfjsLib.getDocument({ data: buffer }).promise;
         setPdfDoc(doc);

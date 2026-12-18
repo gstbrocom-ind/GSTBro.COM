@@ -1,6 +1,3 @@
-import * as XLSX from 'xlsx';
-import { saveAs } from 'file-saver';
-
 export interface Gstr1DataPayload {
   b2b: Array<{
     gstin: string;
@@ -48,7 +45,11 @@ export interface Gstr1DataPayload {
 /**
  * Generates an official GSTR-1 compliant multi-sheet Excel workbook and downloads it.
  */
-export function exportGstr1Excel(data: Gstr1DataPayload, businessName: string = 'Vendor'): void {
+export async function exportGstr1Excel(data: Gstr1DataPayload, businessName: string = 'Vendor'): Promise<void> {
+  const [XLSX, { saveAs }] = await Promise.all([
+    import('xlsx'),
+    import('file-saver'),
+  ]);
   const wb = XLSX.utils.book_new();
 
   // 1. Table 4A: B2B Invoices

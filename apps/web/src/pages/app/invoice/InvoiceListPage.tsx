@@ -1,6 +1,4 @@
 import { useState, useEffect } from 'react';
-import JSZip from 'jszip';
-import { saveAs } from 'file-saver';
 import { useAuth } from '../../../context/AuthContext';
 import {
   fetchInvoices,
@@ -136,6 +134,10 @@ export function InvoiceListPage({
     if (!invoices.length) return;
     setZipping(true);
     try {
+      const [{ default: JSZip }, { saveAs }] = await Promise.all([
+        import('jszip'),
+        import('file-saver'),
+      ]);
       const zip = new JSZip();
       const folder = zip.folder(`Invoices_${new Date().toISOString().split('T')[0]}`);
 
