@@ -38,7 +38,7 @@ import { initializeAnalytics, trackPageView } from './lib/analytics';
 import { CONSENT_UPDATED_EVENT } from './lib/consent';
 import '../../admin/src/index.css';
 
-// Code-split heavy private dashboards and tool suites to keep initial public bundles ultra-lean
+// Code-split heavy private dashboards and tool suites (includes AdminApp & FirmDirectory)
 const ClientPortalEntry = lazy(() => import('./pages/app/ClientPortalEntry').then((m) => ({ default: m.ClientPortalEntry })));
 const ClientMessagesPage = lazy(() => import('./pages/app/ClientMessagesPage').then((m) => ({ default: m.ClientMessagesPage })));
 const TeamPortal = lazy(() => import('./pages/app/TeamPortal').then((m) => ({ default: m.TeamPortal })));
