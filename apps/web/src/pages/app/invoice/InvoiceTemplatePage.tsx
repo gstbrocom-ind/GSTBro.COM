@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useAuth } from '../../../context/AuthContext';
 import {
   fetchInvoiceTemplates,
@@ -132,6 +132,39 @@ export function InvoiceTemplatePage({ vendorId }: { vendorId?: string }) {
 
   // Drag and drop state
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
+
+  // Mobile adaptive view & A4 auto-fit scaling
+  const [mobilePane, setMobilePane] = useState<'EDIT' | 'PREVIEW'>('EDIT');
+  const [fitToScreen, setFitToScreen] = useState(true);
+  const previewContainerRef = useRef<HTMLDivElement | null>(null);
+  const previewDocRef = useRef<HTMLDivElement | null>(null);
+  const [previewScale, setPreviewScale] = useState(1);
+  const [previewDocHeight, setPreviewDocHeight] = useState(1123);
+
+  useEffect(() => {
+    const updateScale = () => {
+      const container = previewContainerRef.current;
+      const doc = previewDocRef.current;
+      if (!container) return;
+      const availWidth = Math.max(240, container.clientWidth - 8);
+      const baseWidth = 794;
+      const nextScale = fitToScreen && availWidth < baseWidth ? availWidth / baseWidth : 1;
+      setPreviewScale(nextScale);
+      if (doc) {
+        setPreviewDocHeight(doc.scrollHeight || 1123);
+      }
+    };
+
+    updateScale();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateScale) : null;
+    if (ro && previewContainerRef.current) ro.observe(previewContainerRef.current);
+    if (ro && previewDocRef.current) ro.observe(previewDocRef.current);
+    window.addEventListener('resize', updateScale);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', updateScale);
+    };
+  }, [fitToScreen, mobilePane, activeTab, tpl]);
 
   useEffect(() => {
     if (!targetVendorId) return;
@@ -393,16 +426,46 @@ export function InvoiceTemplatePage({ vendorId }: { vendorId?: string }) {
         </div>
       )}
 
+      {/* Mobile Adaptive Switcher: Edit Controls vs Live Scaled Preview */}
+      <div className="lg:hidden grid grid-cols-2 gap-1.5 bg-slate-200/80 p-1 rounded-2xl">
+        <button
+          type="button"
+          onClick={() => setMobilePane('EDIT')}
+          className={`py-2.5 px-3 rounded-xl text-xs font-bold transition cursor-pointer ${
+            mobilePane === 'EDIT'
+              ? 'bg-white text-blue-700 shadow-sm'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          ✏️ Design Controls
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobilePane('PREVIEW')}
+          className={`py-2.5 px-3 rounded-xl text-xs font-bold transition cursor-pointer ${
+            mobilePane === 'PREVIEW'
+              ? 'bg-white text-blue-700 shadow-sm'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          👁️ Live Preview
+        </button>
+      </div>
+
       {/* 2-COLUMN WORKSPACE: Controls on Left, Live Preview Beside on Right */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         
         {/* =================================================================== */}
         {/* LEFT PANEL: Customization Controls (Tabs) */}
         {/* =================================================================== */}
-        <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden text-xs">
+        <div
+          className={`lg:col-span-5 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden text-xs ${
+            mobilePane === 'EDIT' ? 'block' : 'hidden lg:block'
+          }`}
+        >
           
           {/* Navigation Tabs */}
-          <div className="flex border-b border-slate-200 bg-slate-50/80 p-1.5 gap-1 overflow-x-auto scrollbar-none font-semibold">
+          <div className="flex flex-wrap sm:flex-nowrap border-b border-slate-200 bg-slate-50/80 p-1.5 gap-1 sm:overflow-x-auto scrollbar-none font-semibold">
             {[
               { key: 'PRESETS', label: '📐 12 Presets', icon: '📐' },
               { key: 'BRANDING', label: '🖼️ Logo & Signature', icon: '🖼️' },
@@ -415,7 +478,7 @@ export function InvoiceTemplatePage({ vendorId }: { vendorId?: string }) {
                 key={key}
                 type="button"
                 onClick={() => setActiveTab(key as ActiveCustomizerTab)}
-                className={`px-3 py-2 rounded-xl whitespace-nowrap transition font-bold shrink-0 ${
+                className={`px-2.5 sm:px-3 py-2 rounded-xl whitespace-nowrap transition font-bold shrink-0 ${
                   activeTab === key
                     ? 'bg-white text-blue-600 shadow-xs border border-slate-200'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
@@ -426,7 +489,7 @@ export function InvoiceTemplatePage({ vendorId }: { vendorId?: string }) {
             ))}
           </div>
 
-          <div className="p-4 sm:p-5 space-y-5 max-h-[750px] overflow-y-auto">
+          <div className="p-4 sm:p-5 space-y-5 lg:max-h-[750px] lg:overflow-y-auto">
             
             {/* ------------------------------------------------------------- */}
             {/* TAB 1: 5 INDUSTRY PRESETS */}
@@ -1333,43 +1396,87 @@ export function InvoiceTemplatePage({ vendorId }: { vendorId?: string }) {
         {/* =================================================================== */}
         {/* RIGHT PANEL: Live Interactive Preview Beside */}
         {/* =================================================================== */}
-        <div className="lg:col-span-7 lg:sticky lg:top-4 space-y-3">
-          <div className="bg-slate-900 text-white p-3 rounded-2xl flex items-center justify-between text-xs shadow-md">
-            <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
-              <span className="font-bold">Live Invoice Preview Beside</span>
-              <span className="text-slate-400">|</span>
-              <span className="text-blue-300 text-[11px]">Drag column edges to resize • Click text to edit</span>
+        <div
+          className={`lg:col-span-7 lg:sticky lg:top-4 space-y-3 ${
+            mobilePane === 'PREVIEW' ? 'block' : 'hidden lg:block'
+          }`}
+        >
+          <div className="bg-slate-900 text-white p-3 rounded-2xl flex flex-wrap items-center justify-between gap-2 text-xs shadow-md">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
+              <span className="font-bold truncate">Live Invoice Preview</span>
+              <span className="hidden sm:inline text-slate-400">|</span>
+              <span className="hidden sm:inline text-blue-300 text-[11px]">Drag column edges to resize • Click text to edit</span>
             </div>
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="px-3 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg font-semibold text-[11px] transition"
-            >
-              🖨️ Test Print
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setFitToScreen((v) => !v)}
+                className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-blue-300 rounded-lg font-semibold text-[11px] transition cursor-pointer"
+              >
+                {fitToScreen ? `🔍 Fit (${Math.round(previewScale * 100)}%)` : '🔍 100% Zoom'}
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="px-3 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg font-semibold text-[11px] transition cursor-pointer"
+              >
+                🖨️ Print
+              </button>
+            </div>
           </div>
 
-          {/* Interactive Document View */}
-          <div className="overflow-x-auto p-1 bg-slate-100/70 rounded-2xl border border-slate-200 shadow-inner">
-            <InvoiceDocumentView
-              invoice={SAMPLE_INVOICE}
-              lines={SAMPLE_LINES}
-              vendor={vendorProfile || SAMPLE_VENDOR}
-              template={tpl as InvoiceTemplate}
-              interactive={true}
-              onUpdateLabel={handleUpdateCustomLabel}
-              onUpdateCustomTitle={handleUpdateCustomTitle}
-              onUpdateFooterText={handleUpdateFooterText}
-              onUpdateColumnWidth={handleUpdateColumnWidth}
-              onSelectSection={(sec) => {
-                if (sec === 'header' || sec === 'signature') {
-                  setActiveTab('BRANDING');
-                } else {
-                  setActiveTab('LAYOUT');
+          {/* Interactive Document View (Auto-scales A4 sheet to fit mobile width) */}
+          <div
+            ref={previewContainerRef}
+            className={`p-1 bg-slate-100/70 rounded-2xl border border-slate-200 shadow-inner ${
+              fitToScreen && previewScale < 1 ? 'overflow-hidden' : 'overflow-x-auto'
+            }`}
+          >
+            <div
+              style={
+                fitToScreen && previewScale < 1
+                  ? {
+                      width: `${Math.round(794 * previewScale)}px`,
+                      height: `${Math.ceil(previewDocHeight * previewScale)}px`,
+                      overflow: 'hidden',
+                    }
+                  : undefined
+              }
+            >
+              <div
+                ref={previewDocRef}
+                style={
+                  fitToScreen && previewScale < 1
+                    ? {
+                        width: '794px',
+                        transform: `scale(${previewScale})`,
+                        transformOrigin: 'top left',
+                      }
+                    : undefined
                 }
-              }}
-            />
+              >
+                <InvoiceDocumentView
+                  invoice={SAMPLE_INVOICE}
+                  lines={SAMPLE_LINES}
+                  vendor={vendorProfile || SAMPLE_VENDOR}
+                  template={tpl as InvoiceTemplate}
+                  interactive={true}
+                  onUpdateLabel={handleUpdateCustomLabel}
+                  onUpdateCustomTitle={handleUpdateCustomTitle}
+                  onUpdateFooterText={handleUpdateFooterText}
+                  onUpdateColumnWidth={handleUpdateColumnWidth}
+                  onSelectSection={(sec) => {
+                    if (sec === 'header' || sec === 'signature') {
+                      setActiveTab('BRANDING');
+                    } else {
+                      setActiveTab('LAYOUT');
+                    }
+                    setMobilePane('EDIT');
+                  }}
+                />
+              </div>
+            </div>
           </div>
         </div>
       </div>
