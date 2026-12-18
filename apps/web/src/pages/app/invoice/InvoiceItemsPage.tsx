@@ -317,7 +317,7 @@ export function InvoiceItemsPage({ vendorId }: { vendorId?: string }) {
               </div>
             )}
 
-            <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+            <form onSubmit={handleSubmit} className="space-y-4 text-xs text-slate-900">
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Item / Service Name *</label>
                 <input
@@ -326,7 +326,7 @@ export function InvoiceItemsPage({ vendorId }: { vendorId?: string }) {
                   placeholder="e.g. IT Software Consulting"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full border rounded-lg p-2 text-xs"
+                  className="w-full border border-slate-300 bg-white text-slate-900 rounded-xl px-3 py-2.5 text-sm sm:text-xs"
                 />
               </div>
 
@@ -335,11 +335,12 @@ export function InvoiceItemsPage({ vendorId }: { vendorId?: string }) {
                   <label className="block font-semibold text-slate-700 mb-1">HSN / SAC Code *</label>
                   <input
                     type="text"
+                    inputMode="numeric"
                     required
                     placeholder="e.g. 998311"
                     value={hsn}
                     onChange={(e) => setHsn(e.target.value.trim())}
-                    className="w-full border rounded-lg p-2 font-mono text-xs"
+                    className="w-full border border-slate-300 bg-white text-slate-900 rounded-xl px-3 py-2.5 font-mono text-sm sm:text-xs"
                   />
                 </div>
                 <div>
@@ -347,7 +348,7 @@ export function InvoiceItemsPage({ vendorId }: { vendorId?: string }) {
                   <select
                     value={unit}
                     onChange={(e) => setUnit(e.target.value)}
-                    className="w-full border rounded-lg p-2 text-xs"
+                    className="w-full border border-slate-300 bg-white text-slate-900 rounded-xl px-3 py-2.5 text-sm sm:text-xs"
                   >
                     {['NOS', 'PCS', 'KGS', 'HRS', 'MTR', 'LTR', 'BAG', 'BOX', 'SET', 'JOB'].map((u) => (
                       <option key={u} value={u}>{u}</option>
@@ -358,13 +359,13 @@ export function InvoiceItemsPage({ vendorId }: { vendorId?: string }) {
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">GST Tax Rate *</label>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   {[0, 5, 12, 18, 28].map((r) => (
                     <button
                       type="button"
                       key={r}
                       onClick={() => setRate(r)}
-                      className={`flex-1 py-1.5 rounded-lg border text-xs font-bold transition ${
+                      className={`flex-1 min-w-[52px] py-2 rounded-xl border text-xs font-bold transition ${
                         rate === r ? 'bg-blue-600 text-white border-blue-600' : 'bg-slate-50 text-slate-700 border-slate-200'
                       }`}
                     >
@@ -379,41 +380,43 @@ export function InvoiceItemsPage({ vendorId }: { vendorId?: string }) {
                   <label className="block font-semibold text-slate-700 mb-1">Minimum Price (₹) *</label>
                   <input
                     type="number"
+                    inputMode="decimal"
                     min={1}
                     required
                     value={minPrice}
                     onChange={(e) => setMinPrice(Number(e.target.value))}
-                    className="w-full border rounded-lg p-2 font-mono text-xs"
+                    className="w-full border border-slate-300 bg-white text-slate-900 rounded-xl px-3 py-2.5 font-mono text-sm sm:text-xs"
                   />
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Maximum Price (₹) *</label>
                   <input
                     type="number"
+                    inputMode="decimal"
                     min={minPrice}
                     required
                     value={maxPrice}
                     onChange={(e) => setMaxPrice(Number(e.target.value))}
-                    className="w-full border rounded-lg p-2 font-mono text-xs"
+                    className="w-full border border-slate-300 bg-white text-slate-900 rounded-xl px-3 py-2.5 font-mono text-sm sm:text-xs"
                   />
                 </div>
-                <div className="col-span-2 text-[10px] text-slate-500">
+                <div className="sm:col-span-2 text-[11px] text-slate-500">
                   During invoice generation, prices are picked randomly within this range so the grand total matches exactly.
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2 pt-2 border-t">
+              <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2 border-t">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 border rounded-lg text-slate-700 font-semibold"
+                  className="w-full sm:w-auto px-4 py-2.5 border border-slate-300 rounded-xl text-slate-700 font-semibold"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg font-bold shadow"
+                  className="w-full sm:w-auto px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-bold shadow"
                 >
                   {submitting ? 'Saving...' : editingItem ? 'Update Item' : 'Add to Catalog'}
                 </button>

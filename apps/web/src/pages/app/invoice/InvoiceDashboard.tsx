@@ -65,7 +65,7 @@ export function InvoiceDashboard({ clientId }: { clientId?: string }) {
   const effectiveVendorId = selectedVendorId || user?.id || '';
 
   return (
-    <div className="space-y-4 sm:space-y-6 overflow-x-hidden">
+    <div className="space-y-4 sm:space-y-6 overflow-x-hidden text-slate-900">
       {/* Vendor Switcher Bar for Team, Firm, and Admin */}
       {canSwitchVendor && (
         <div className="bg-slate-900 text-white p-3.5 sm:p-4 rounded-2xl shadow flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs border border-slate-800">

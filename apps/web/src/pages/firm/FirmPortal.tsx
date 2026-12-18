@@ -3296,7 +3296,7 @@ export function FirmPortal() {
                 </p>
               </div>
             </div>
-            <div className="bg-slate-950 p-4 sm:p-6 rounded-2xl border border-slate-800 shadow">
+            <div className="bg-slate-950 p-2.5 sm:p-6 rounded-2xl border border-slate-800 shadow">
               <Suspense fallback={<PortalLoadingSkeleton />}>
                 <InvoiceDashboard clientId={selectedInvoiceClientId || undefined} />
               </Suspense>
