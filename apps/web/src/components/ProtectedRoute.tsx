@@ -15,7 +15,7 @@ const ROLE_HOME: Record<SupportedRole, string> = {
   TEAM: '/team',
   FIRM_OWNER: '/firm',
   FIRM_PARTNER: '/firm',
-  FIRM_STAFF: '/firm',
+  FIRM_STAFF: '/team',
   ADMIN: '/admin',
   SUPER_ADMIN: '/admin',
 };
@@ -51,7 +51,10 @@ export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) 
   // 4. Role-Based Access Control: strictly enforce authorized roles
   //    CA Firm roles must NEVER land on the CLIENT portal, and vice versa.
   if (!allowedRoles.includes(user.role as SupportedRole)) {
-    const home = ROLE_HOME[user.role as SupportedRole] ?? '/login';
+    const home =
+      user.role === 'FIRM_STAFF' && user.firm_role === 'FIRM_MANAGER'
+        ? '/firm'
+        : ROLE_HOME[user.role as SupportedRole] ?? '/login';
     return <Navigate to={home} replace />;
   }
 

@@ -658,6 +658,24 @@ export function ForceResetPasswordPage() {
         method: 'POST',
         body: JSON.stringify({ currentPassword, password }),
       });
+      // Fetch fresh user role so we redirect to the exact portal and clear stale mustResetPassword
+      try {
+        const me = await api<{ user?: { role?: string; firm_role?: string } }>('/api/auth/me');
+        const r = me?.user?.role;
+        const fr = me?.user?.firm_role;
+        if (r === 'FIRM_OWNER' || r === 'FIRM_PARTNER' || (r === 'FIRM_STAFF' && fr === 'FIRM_MANAGER')) {
+          window.location.replace('/firm');
+          return;
+        }
+        if (r === 'FIRM_STAFF' || r === 'TEAM') {
+          window.location.replace('/team');
+          return;
+        }
+        if (r === 'CLIENT') {
+          window.location.replace('/dashboard');
+          return;
+        }
+      } catch {}
       navigate(adminPath('/'));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Password change failed');

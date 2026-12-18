@@ -47,6 +47,9 @@ const InvoiceDashboard = lazy(() => import('./pages/app/invoice/InvoiceDashboard
 const PrivacyRequestsPage = lazy(() => import('./pages/app/PrivacyRequestsPage').then((m) => ({ default: m.PrivacyRequestsPage })));
 const PrivacySettingsPage = lazy(() => import('./pages/app/PrivacySettingsPage').then((m) => ({ default: m.PrivacySettingsPage })));
 const AdminApp = lazy(() => import('../../admin/src/App').then((m) => ({ default: m.App })));
+const ForceResetPasswordPage = lazy(() =>
+  import('../../admin/src/pages/LoginPage').then((m) => ({ default: m.ForceResetPasswordPage }))
+);
 
 // Code-split auth flows
 const LoginPage = lazy(() => import('./pages/auth/AuthPages').then((m) => ({ default: m.LoginPage })));
@@ -270,8 +273,16 @@ function AppShell() {
               }
             />
 
-            {/* Admin Portal Routes */}
+            {/* Admin & Shared Force-Reset Portal Routes */}
             <Route path="/admin/login" element={<Navigate to="/login" replace />} />
+            <Route
+              path="/admin/force-reset"
+              element={
+                <ProtectedRoute allowedRoles={['ADMIN', 'SUPER_ADMIN', 'FIRM_OWNER', 'FIRM_PARTNER', 'FIRM_STAFF', 'TEAM', 'CLIENT']}>
+                  <ForceResetPasswordPage />
+                </ProtectedRoute>
+              }
+            />
             <Route
               path="/admin/*"
               element={
