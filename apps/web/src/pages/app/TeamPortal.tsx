@@ -202,7 +202,19 @@ export function TeamPortal() {
   const [clients, setClients] = useState<TeamClient[]>([]);
   const [dueDates, setDueDates] = useState<DueDate[]>([]);
   const [selectedId, setSelectedId] = useState('');
-  const [activeTab, setActiveTab] = useState<'overview' | 'returns' | 'mis' | 'chat' | 'documents' | 'calendar' | 'invoicing'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'returns' | 'mis' | 'chat' | 'documents' | 'calendar' | 'invoicing' | 'tasks'>('overview');
+  const [firmProfile, setFirmProfile] = useState<{ name?: string; logo_url?: string | null; brand_color?: string | null } | null>(null);
+  const [firmTasks, setFirmTasks] = useState<Array<{
+    id: string;
+    title: string;
+    description?: string | null;
+    category: string;
+    priority: string;
+    status: string;
+    due_date?: string | null;
+    client?: { id: string; name: string; business_name?: string | null } | null;
+  }>>([]);
+  const [clientStages, setClientStages] = useState<Record<string, string>>({});
 
   // Client workspace data
   const [clientProfile, setClientProfile] = useState<TeamClient | null>(null);
@@ -335,7 +347,51 @@ export function TeamPortal() {
         setError(msg);
       })
       .finally(() => setLoading(false));
-  }, [navigate, searchParams]);
+
+    // Load CA Firm profile, assigned tasks, and client filing stages when logged in as a firm member
+    if (user?.role === 'FIRM_OWNER' || user?.role === 'FIRM_PARTNER' || user?.role === 'FIRM_STAFF') {
+      Promise.all([
+        apiFetch<{ firm: any }>('/api/firm/profile').catch(() => ({ firm: null })),
+        apiFetch<{ tasks: any[] }>('/api/firm/tasks').catch(() => ({ tasks: [] })),
+        apiFetch<{ clients: any[] }>('/api/firm/clients').catch(() => ({ clients: [] })),
+      ]).then(([pRes, tRes, cRes]) => {
+        if (pRes?.firm) setFirmProfile(pRes.firm);
+        if (Array.isArray(tRes?.tasks)) setFirmTasks(tRes.tasks);
+        if (Array.isArray(cRes?.clients)) {
+          const stageMap: Record<string, string> = {};
+          for (const c of cRes.clients) {
+            if (c.id && c.filing_stage) stageMap[c.id] = c.filing_stage;
+          }
+          setClientStages(stageMap);
+        }
+      });
+    }
+  }, [navigate, searchParams, user?.role]);
+
+  const handleToggleFirmTask = async (taskId: string, currentStatus: string) => {
+    const nextStatus = currentStatus === 'COMPLETED' ? 'TODO' : 'COMPLETED';
+    try {
+      const res = await apiFetch<{ success: boolean; task?: any }>(`/api/firm/tasks/${taskId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      if (res.success) {
+        setFirmTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, status: nextStatus } : t)));
+      }
+    } catch {}
+  };
+
+  const handleUpdateClientFilingStage = async (clientId: string, stage: string) => {
+    try {
+      const res = await apiFetch<{ success: boolean }>(`/api/firm/clients/${clientId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ filing_stage: stage }),
+      });
+      if (res.success) {
+        setClientStages((prev) => ({ ...prev, [clientId]: stage }));
+      }
+    } catch {}
+  };
 
   // Sync selected client if query parameter changes while on page
   useEffect(() => {
@@ -855,15 +911,21 @@ export function TeamPortal() {
 
             <div className="hidden sm:flex items-center gap-2 text-right">
               <div className={`w-8 h-8 rounded-full font-bold text-xs flex items-center justify-center ${dark ? 'bg-slate-800 text-blue-300 border border-slate-700' : 'bg-slate-200 text-slate-700'}`}>
-                TM
+                {(user?.name || 'TM').substring(0, 2).toUpperCase()}
               </div>
               <div className="text-left">
-                <span className={`block text-xs font-bold leading-tight ${dark ? 'text-slate-200' : 'text-slate-800'}`}>Team Officer</span>
-                <span className="block text-[10px] text-emerald-500 font-semibold leading-tight">Active Duty</span>
+                <span className={`block text-xs font-bold leading-tight ${dark ? 'text-slate-200' : 'text-slate-800'}`}>
+                  {user?.name || 'Team Officer'}
+                </span>
+                <span className="block text-[10px] text-emerald-500 font-semibold leading-tight">
+                  {firmProfile?.name
+                    ? `${firmProfile.name} · ${user?.firm_role === 'FIRM_MANAGER' ? 'Manager' : user?.role === 'FIRM_PARTNER' ? 'Partner' : user?.role === 'FIRM_OWNER' ? 'Owner' : 'Article Clerk'}`
+                    : 'Active Duty'}
+                </span>
               </div>
             </div>
 
-            {(user?.role === 'FIRM_OWNER' || user?.role === 'FIRM_PARTNER' || user?.role === 'FIRM_STAFF') && (
+            {(user?.role === 'FIRM_OWNER' || user?.role === 'FIRM_PARTNER' || user?.firm_role === 'FIRM_MANAGER') && (
               <button
                 type="button"
                 onClick={() => navigate('/firm')}
@@ -1240,6 +1302,9 @@ export function TeamPortal() {
             { id: 'chat', icon: ChatDeskIcon, label: `Client Chat Desk (${messages.length})` },
             { id: 'documents', icon: FolderVaultIcon, label: `Document Vault (${documents.length})` },
             { id: 'calendar', icon: CalendarClockIcon, label: `Compliance Deadlines (${dueDates.length})` },
+            ...(user?.role === 'FIRM_OWNER' || user?.role === 'FIRM_PARTNER' || user?.role === 'FIRM_STAFF'
+              ? [{ id: 'tasks', icon: OverviewTabIcon, label: `My Tasks (${firmTasks.length})` }]
+              : []),
             { id: 'invoicing', icon: InvoicingIcon, label: 'GST Invoices' },
           ].map((tab) => {
             const Icon = tab.icon;
@@ -2595,6 +2660,80 @@ export function TeamPortal() {
         {activeTab === 'invoicing' && (
           <div className="space-y-4">
             <InvoiceDashboard clientId={selectedId} />
+          </div>
+        )}
+
+        {/* TAB 8: MY ASSIGNED PRACTICE TASKS & FILING STAGE */}
+        {activeTab === 'tasks' && (
+          <div className="space-y-4">
+            {selectedId && (
+              <div className={`p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-3 ${dark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
+                <div>
+                  <h3 className={`text-sm font-bold ${dark ? 'text-white' : 'text-slate-900'}`}>
+                    Selected Client Filing Stage
+                  </h3>
+                  <p className={`text-xs ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
+                    Syncs directly with the CA Firm GST Pipeline for {selectedClient?.business_name || selectedClient?.name}.
+                  </p>
+                </div>
+                <select
+                  value={clientStages[selectedId] || 'DATA_COLLECTION'}
+                  onChange={(e) => handleUpdateClientFilingStage(selectedId, e.target.value)}
+                  className={`rounded-xl border px-3 py-2 text-xs font-bold ${dark ? 'bg-slate-950 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'}`}
+                >
+                  <option value="DATA_COLLECTION">1. Data Collection</option>
+                  <option value="RECON_IN_PROGRESS">2. ITC Recon</option>
+                  <option value="CA_REVIEW">3. CA Review</option>
+                  <option value="FILED">4. Filed (ARN)</option>
+                </select>
+              </div>
+            )}
+
+            <div className="space-y-2.5">
+              {firmTasks.length === 0 ? (
+                <div className={`p-10 text-center rounded-2xl border text-xs ${dark ? 'bg-slate-900/60 border-slate-800 text-slate-400' : 'bg-white border-slate-200 text-slate-500'}`}>
+                  No practice tasks assigned to you yet.
+                </div>
+              ) : (
+                firmTasks.map((task) => (
+                  <div
+                    key={task.id}
+                    className={`p-4 rounded-2xl border flex items-start justify-between gap-3 ${
+                      task.status === 'COMPLETED' ? 'opacity-70' : ''
+                    } ${dark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}
+                  >
+                    <div className="flex items-start gap-3">
+                      <input
+                        type="checkbox"
+                        checked={task.status === 'COMPLETED'}
+                        onChange={() => handleToggleFirmTask(task.id, task.status)}
+                        className="mt-1 w-4 h-4 rounded accent-blue-600 cursor-pointer"
+                      />
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[10px] font-black px-2 py-0.5 rounded bg-blue-500/15 text-blue-500">
+                            {task.priority}
+                          </span>
+                          <span className={`text-[10px] font-semibold px-2 py-0.5 rounded ${dark ? 'bg-slate-800 text-slate-300' : 'bg-slate-100 text-slate-600'}`}>
+                            {task.category}
+                          </span>
+                          <h4 className={`text-sm font-bold ${task.status === 'COMPLETED' ? 'line-through text-slate-400' : (dark ? 'text-white' : 'text-slate-900')}`}>
+                            {task.title}
+                          </h4>
+                        </div>
+                        {task.description && (
+                          <p className={`text-xs mt-1 ${dark ? 'text-slate-400' : 'text-slate-600'}`}>{task.description}</p>
+                        )}
+                        <div className={`text-[11px] mt-1.5 flex flex-wrap gap-3 ${dark ? 'text-slate-500' : 'text-slate-500'}`}>
+                          {task.client && <span>Client: {task.client.business_name || task.client.name}</span>}
+                          {task.due_date && <span>Due: {new Date(task.due_date).toLocaleDateString()}</span>}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         )}
       </main>

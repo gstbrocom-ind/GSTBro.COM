@@ -60,9 +60,10 @@ function LoginForm() {
       login(result.token, result.user);
       trackLoginSuccess(result.user?.role || 'CLIENT');
 
-      if (result.user.role === 'FIRM_OWNER' || result.user.role === 'FIRM_PARTNER' || result.user.role === 'FIRM_STAFF') {
+      const isFirmManager = result.user.firm_role === 'FIRM_MANAGER';
+      if (result.user.role === 'FIRM_OWNER' || result.user.role === 'FIRM_PARTNER' || (result.user.role === 'FIRM_STAFF' && isFirmManager)) {
         navigate(result.user.mustResetPassword ? '/admin/force-reset' : '/firm');
-      } else if (result.user.role === 'TEAM') {
+      } else if (result.user.role === 'FIRM_STAFF' || result.user.role === 'TEAM') {
         navigate(result.user.mustResetPassword ? '/admin/force-reset' : '/team');
       } else if (result.user.role === 'ADMIN' || result.user.role === 'SUPER_ADMIN') {
         navigate(result.user.mustResetPassword ? '/admin/force-reset' : '/admin');
@@ -508,11 +509,12 @@ function SignupForm() {
 
       trackSignUp(form.state);
       const userRole = authenticatedUser?.role;
-      if (userRole === 'FIRM_OWNER' || userRole === 'FIRM_PARTNER' || userRole === 'FIRM_STAFF' || accountType === 'CA_FIRM') {
+      const isFirmManager = authenticatedUser?.firm_role === 'FIRM_MANAGER';
+      if (userRole === 'FIRM_OWNER' || userRole === 'FIRM_PARTNER' || (userRole === 'FIRM_STAFF' && isFirmManager) || accountType === 'CA_FIRM') {
         navigate('/firm');
       } else if (userRole === 'ADMIN' || userRole === 'SUPER_ADMIN') {
         navigate('/admin');
-      } else if (userRole === 'TEAM') {
+      } else if (userRole === 'FIRM_STAFF' || userRole === 'TEAM') {
         navigate('/team');
       } else {
         navigate('/dashboard');

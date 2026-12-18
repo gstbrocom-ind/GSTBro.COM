@@ -1920,6 +1920,12 @@ export function FirmPortal() {
     return messages.filter((m) => m.category === chatCategoryFilter);
   }, [messages, chatCategoryFilter]);
 
+  // Article Clerks (FIRM_STAFF without Manager role) operate directly in /team
+  if (user?.role === 'FIRM_STAFF' && user?.firm_role !== 'FIRM_MANAGER') {
+    navigate('/team', { replace: true });
+    return <PortalLoadingSkeleton />;
+  }
+
   if (loading) {
     return <PortalLoadingSkeleton />;
   }
