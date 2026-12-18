@@ -3067,6 +3067,15 @@ export function FirmPortal() {
                         <div className="flex items-center justify-end gap-1.5">
                           <button
                             type="button"
+                            onClick={() => navigate(`/team?clientId=${client.id}`)}
+                            className="px-2.5 py-1 bg-indigo-600/20 hover:bg-indigo-600/35 text-indigo-300 rounded-lg text-[11px] font-bold border border-indigo-500/30 flex items-center gap-1 cursor-pointer transition shadow-xs"
+                            title="Enter Sales, GSTR-1, GSTR-3B & ITC data for this client"
+                          >
+                            <span>📊</span>
+                            <span>GST Data</span>
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => {
                               setSelectedInvoiceClientId(client.id);
                               setActiveTab('invoices');

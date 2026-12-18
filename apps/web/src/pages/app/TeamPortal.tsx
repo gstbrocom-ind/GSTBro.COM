@@ -197,7 +197,7 @@ function formatStandardFileName(
 
 export function TeamPortal() {
   const navigate = useNavigate();
-  const { logout } = useAuth();
+  const { user, logout } = useAuth();
   const [searchParams] = useSearchParams();
   const [clients, setClients] = useState<TeamClient[]>([]);
   const [dueDates, setDueDates] = useState<DueDate[]>([]);
@@ -862,6 +862,16 @@ export function TeamPortal() {
                 <span className="block text-[10px] text-emerald-500 font-semibold leading-tight">Active Duty</span>
               </div>
             </div>
+
+            {(user?.role === 'FIRM_OWNER' || user?.role === 'FIRM_PARTNER' || user?.role === 'FIRM_STAFF') && (
+              <button
+                type="button"
+                onClick={() => navigate('/firm')}
+                className={`text-xs font-bold px-3 py-1.5 rounded-lg border transition cursor-pointer ${dark ? 'border-blue-500/40 bg-blue-600/15 text-blue-300 hover:bg-blue-600/25' : 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100'}`}
+              >
+                ← CA Firm Suite
+              </button>
+            )}
 
             <button
               onClick={logout}

@@ -119,9 +119,10 @@ export function requireRole(...roles: UserRole[]) {
     if (roles.includes('SUPER_ADMIN')) effectiveRoles.add('ADMIN');
 
     // Multi-tenant CA Firm role mappings:
-    // When TEAM is required, FIRM_STAFF and FIRM_OWNER have team access
+    // When TEAM is required, FIRM_STAFF, FIRM_PARTNER, and FIRM_OWNER have team access
     if (roles.includes('TEAM')) {
       effectiveRoles.add('FIRM_STAFF');
+      effectiveRoles.add('FIRM_PARTNER');
       effectiveRoles.add('FIRM_OWNER');
     }
 

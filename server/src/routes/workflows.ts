@@ -1104,34 +1104,68 @@ export async function workflowRoutes(app: FastifyInstance) {
   });
 
   app.get('/api/team/dashboard', { preHandler: [authenticate, requireRole('TEAM', 'ADMIN')] }, async (request) => {
-    const teamId = request.user.role === 'ADMIN' ? undefined : request.user.id;
-    let assignmentQuery = supabase
-      .from('team_assignments')
-      .select('*, client:users!team_assignments_client_user_id_fkey(id, name, email, business_name, gstin, state)')
-      .eq('active', true);
+    const user = request.user;
+    const clientMap = new Map<string, { id: string; name: string; email: string; business_name?: string | null; gstin?: string | null; state?: string | null }>();
 
-    if (teamId) assignmentQuery = assignmentQuery.eq('team_user_id', teamId);
+    // 1. CA Firm tenant clients (all firm clients for Owner/Partner/Manager, or assigned clients for Staff)
+    if (user.firm_id) {
+      const isFirmStaffOnly =
+        user.role === 'FIRM_STAFF' &&
+        !['FIRM_OWNER', 'FIRM_PARTNER', 'FIRM_MANAGER'].includes(user.firm_role || '');
 
-    const { data: assignments } = await assignmentQuery;
+      let firmClientsQuery = supabase
+        .from('users')
+        .select('id, name, email, business_name, gstin, state')
+        .eq('firm_id', user.firm_id)
+        .eq('role', 'CLIENT');
+
+      if (isFirmStaffOnly) {
+        firmClientsQuery = firmClientsQuery.eq('assigned_staff_id', user.id);
+      } else {
+        firmClientsQuery = firmClientsQuery.order('name', { ascending: true });
+      }
+
+      const { data: firmClients } = await firmClientsQuery;
+      for (const c of firmClients ?? []) {
+        clientMap.set(c.id, c);
+      }
+    }
+
+    // 2. Legacy team_assignments (for TEAM or additional explicit assignments; ADMIN sees none of other firms' clients)
+    if (user.role !== 'ADMIN' && user.role !== 'SUPER_ADMIN') {
+      const { data: assignments } = await supabase
+        .from('team_assignments')
+        .select('client_user_id, client:users!team_assignments_client_user_id_fkey(id, name, email, business_name, gstin, state)')
+        .eq('active', true)
+        .eq('team_user_id', user.id);
+
+      for (const a of assignments ?? []) {
+        const c = (a as any).client;
+        if (c?.id && !clientMap.has(c.id)) {
+          clientMap.set(c.id, c);
+        }
+      }
+    }
+
     const clients = await Promise.all(
-      (assignments ?? []).map(async (assignment) => {
+      Array.from(clientMap.values()).map(async (client) => {
         const { data: folder } = await supabase
           .from('drive_folders')
           .select('drive_folder_url')
           .eq('owner_type', 'CLIENT')
-          .eq('owner_id', assignment.client_user_id)
+          .eq('owner_id', client.id)
           .eq('is_shortcut', false)
-          .single();
+          .maybeSingle();
 
         const { data: gstData } = await supabase
           .from('client_gst_data')
           .select('*')
-          .eq('client_user_id', assignment.client_user_id)
+          .eq('client_user_id', client.id)
           .order('period', { ascending: false })
           .limit(1)
-          .single();
+          .maybeSingle();
 
-        return { ...assignment.client, driveFolderUrl: folder?.drive_folder_url, latestGstData: gstData };
+        return { ...client, driveFolderUrl: folder?.drive_folder_url ?? null, latestGstData: gstData ?? null };
       })
     );
 
