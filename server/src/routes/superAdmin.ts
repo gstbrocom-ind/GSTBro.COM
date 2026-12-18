@@ -113,6 +113,68 @@ export const superAdminRoutes: FastifyPluginAsync = async (app) => {
       return reply.send({ firms: firmsWithMetrics });
     });
 
+    // 2b. View CA Firm Team, Staff & Client Directory (Strictly Name & Role only — zero confidential data)
+    adminScope.get('/api/super-admin/firms/:id/directory', async (request, reply) => {
+      const { id } = request.params as { id: string };
+
+      const { data: firm, error: firmErr } = await supabase
+        .from('firms')
+        .select('id, name, status')
+        .eq('id', id)
+        .maybeSingle();
+
+      if (firmErr || !firm) {
+        return reply.status(404).send({ error: 'CA Firm not found' });
+      }
+
+      let { data: usersRows, error: usersErr } = await supabase
+        .from('users')
+        .select('id, name, role, firm_role')
+        .eq('firm_id', id)
+        .order('name', { ascending: true });
+
+      if (usersErr && /column|schema cache/i.test(usersErr.message)) {
+        const fb = await supabase
+          .from('users')
+          .select('id, name, role')
+          .eq('firm_id', id)
+          .order('name', { ascending: true });
+        usersRows = fb.data as any;
+        usersErr = fb.error;
+      }
+
+      if (usersErr) {
+        return reply.status(500).send({ error: usersErr.message });
+      }
+
+      const resolveDisplayRole = (u: { role?: string; firm_role?: string | null }) => {
+        if (u.role === 'CLIENT') return 'Client';
+        if (u.role === 'FIRM_OWNER') return 'Firm Owner';
+        if (u.role === 'FIRM_PARTNER' || u.firm_role === 'FIRM_PARTNER') return 'CA Partner';
+        if (u.firm_role === 'FIRM_MANAGER') return 'Practice Manager';
+        if (u.role === 'FIRM_STAFF' || u.role === 'TEAM') return 'Article Clerk / Staff';
+        return u.role || 'Member';
+      };
+
+      const team: Array<{ id: string; name: string; role: string }> = [];
+      const clients: Array<{ id: string; name: string; role: string }> = [];
+
+      for (const u of usersRows || []) {
+        const entry = {
+          id: u.id,
+          name: u.name || 'Unnamed',
+          role: resolveDisplayRole(u),
+        };
+        if (u.role === 'CLIENT') {
+          clients.push(entry);
+        } else {
+          team.push(entry);
+        }
+      }
+
+      return reply.send({ firm, team, clients });
+    });
+
     // 3. Update Firm Status (Activate / Suspend)
     adminScope.patch('/api/super-admin/firms/:id/status', async (request, reply) => {
       const { id } = request.params as { id: string };
