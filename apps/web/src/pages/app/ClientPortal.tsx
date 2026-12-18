@@ -49,6 +49,14 @@ type ClientData = {
     fee_payments: { amount: number }[];
   }[];
   driveFolderUrl?: string | null;
+  firm?: {
+    id: string;
+    name: string;
+    email?: string | null;
+    phone?: string | null;
+    logo_url?: string | null;
+    frn_number?: string | null;
+  } | null;
   assignedTeam?: {
     name?: string | null;
     email?: string | null;
@@ -799,7 +807,7 @@ export function ClientPortal() {
                       ✓ Monthly Regular Taxpayer
                     </span>
                     <span className="px-2.5 py-1 rounded-md bg-blue-50 border border-blue-200 text-blue-800 text-xs font-semibold">
-                      🛡️ Managed by Your CA Firm
+                      🛡️ {data?.firm?.name ? `Managed by ${data.firm.name}` : 'Managed by Your CA Firm'}
                     </span>
                   </div>
                 </div>
@@ -821,29 +829,33 @@ export function ClientPortal() {
                 </div>
               </div>
 
-              {/* Assigned Dedicated Team Lead Banner */}
-              {data?.assignedTeam && (
+              {/* Assigned Dedicated Team Lead & CA Firm Banner */}
+              {(data?.assignedTeam || data?.firm) && (
                 <div className="bg-white border border-blue-100 rounded-xl p-4 mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-sm">
-                      {data.assignedTeam.name ? data.assignedTeam.name.substring(0, 2).toUpperCase() : 'CA'}
+                    <div className="w-10 h-10 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-sm shrink-0">
+                      {data.assignedTeam?.name
+                        ? data.assignedTeam.name.substring(0, 2).toUpperCase()
+                        : data.firm?.name
+                        ? data.firm.name.substring(0, 2).toUpperCase()
+                        : 'CA'}
                     </div>
                     <div>
                       <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                        Your Assigned Dedicated GST Expert
+                        {data.firm?.name ? `${data.firm.name} · Assigned Staff` : 'Your Assigned Dedicated GST Expert'}
                       </span>
                       <strong className="text-sm text-slate-900 font-bold block">
-                        {data.assignedTeam.name || 'Your Compliance Specialist'}
+                        {data.assignedTeam?.name || 'Staff Allotment Pending'}
                       </strong>
                       <span className="text-xs text-slate-500">
-                        {data.assignedTeam.email && `${data.assignedTeam.email} · `}
-                        {data.assignedTeam.phone || 'Dedicated GST Specialist'}
+                        {data.assignedTeam?.email && `${data.assignedTeam.email} · `}
+                        {data.assignedTeam?.phone || (data.firm?.name ? `Managed by ${data.firm.name}` : 'Dedicated GST Specialist')}
                       </span>
                     </div>
                   </div>
                   <button
                     onClick={() => setActive('messages')}
-                    className="px-3.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold transition flex items-center gap-1.5 self-start sm:self-center"
+                    className="px-3.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold transition flex items-center gap-1.5 self-start sm:self-center cursor-pointer"
                   >
                     <span>💬</span> Message Your Manager
                   </button>
@@ -2321,7 +2333,12 @@ export function ClientPortal() {
 
           {/* ACCOUNT PROFILE TAB */}
           {active === 'account' && (
-            <AccountPanel client={data?.client} />
+            <AccountPanel
+              client={data?.client}
+              firm={data?.firm}
+              assignedTeam={data?.assignedTeam}
+              onProfileUpdated={fetchDashboardData}
+            />
           )}
         </div>
       </main>

@@ -778,19 +778,65 @@ export async function workflowRoutes(app: FastifyInstance) {
     const [
       { data: gstData },
       { data: documents },
-      { data: client },
+      clientRes,
       { data: fees },
       { data: folder },
       { data: assignment },
     ] = await Promise.all([
       supabase.from('client_gst_data').select('*').eq('client_user_id', request.user.id).order('period', { ascending: false }),
       supabase.from('client_documents').select('*').eq('client_user_id', request.user.id).order('uploaded_at', { ascending: false }),
-      supabase.from('users').select('id, name, business_name, email, phone, gstin, state, address').eq('id', request.user.id).single(),
+      supabase.from('users').select('id, name, business_name, email, phone, gstin, state, address, firm_id, assigned_staff_id').eq('id', request.user.id).single(),
       supabase.from('fee_invoices').select('*, fee_payments(*)').eq('client_user_id', request.user.id).order('due_date', { ascending: false }),
       supabase.from('drive_folders').select('drive_folder_url').eq('owner_type', 'CLIENT').eq('owner_id', request.user.id).eq('is_shortcut', false).maybeSingle(),
       supabase.from('team_assignments').select('team_user:users!team_assignments_team_user_id_fkey(name, email, phone)').eq('client_user_id', request.user.id).eq('active', true).maybeSingle(),
     ]);
+
+    let client: any = clientRes.data;
+    if (clientRes.error && /column|schema cache/i.test(clientRes.error.message)) {
+      const fb = await supabase
+        .from('users')
+        .select('id, name, business_name, email, phone, gstin, state, address')
+        .eq('id', request.user.id)
+        .single();
+      client = fb.data;
+    }
     if (!client) return reply.status(404).send({ error: 'Client not found' });
+
+    // Resolve Firm Name & Branding + Assigned Staff Name (prefers users.assigned_staff_id, falls back to team_assignments)
+    let firmInfo: { id: string; name: string; email?: string | null; phone?: string | null; logo_url?: string | null; frn_number?: string | null } | null = null;
+    if (client.firm_id) {
+      const { data: firmRow } = await supabase
+        .from('firms')
+        .select('id, name, email, phone, branding')
+        .eq('id', client.firm_id)
+        .maybeSingle();
+      if (firmRow) {
+        const b = (firmRow.branding && typeof firmRow.branding === 'object' ? firmRow.branding : {}) as Record<string, any>;
+        firmInfo = {
+          id: firmRow.id,
+          name: firmRow.name,
+          email: firmRow.email,
+          phone: firmRow.phone,
+          logo_url: b.logo_url || null,
+          frn_number: b.frn_number || null,
+        };
+      }
+    }
+
+    let assignedStaffUser: { id?: string; name: string | null; email: string | null; phone?: string | null } | null = null;
+    if (client.assigned_staff_id) {
+      const { data: staffRow } = await supabase
+        .from('users')
+        .select('id, name, email, phone')
+        .eq('id', client.assigned_staff_id)
+        .maybeSingle();
+      if (staffRow) {
+        assignedStaffUser = staffRow;
+      }
+    }
+    if (!assignedStaffUser && assignment?.team_user) {
+      assignedStaffUser = assignment.team_user as any;
+    }
 
     const rawDueDates = await ensureMonthlyDeadlinesExist();
 
@@ -844,8 +890,56 @@ export async function workflowRoutes(app: FastifyInstance) {
       completedByPeriod,
       fees: fees ?? [],
       driveFolderUrl: folder?.drive_folder_url ?? null,
-      assignedTeam: assignment?.team_user ?? null,
+      firm: firmInfo,
+      assignedTeam: assignedStaffUser,
     };
+  });
+
+  // Allow logged-in CLIENT to edit their own profile & business details
+  app.patch('/api/client/profile', { preHandler: [authenticate, requireRole('CLIENT')] }, async (request, reply) => {
+    const bodySchema = z.object({
+      name: z.string().trim().min(2, 'Name must be at least 2 characters').max(120),
+      business_name: z.string().trim().max(160).optional().or(z.literal('')).nullable(),
+      phone: z.string().trim().max(30).optional().or(z.literal('')).nullable(),
+      gstin: z
+        .string()
+        .trim()
+        .toUpperCase()
+        .regex(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/, 'Invalid 15-character GSTIN format')
+        .optional()
+        .or(z.literal(''))
+        .nullable(),
+      state: z.string().trim().max(80).optional().or(z.literal('')).nullable(),
+      address: z.string().trim().max(400).optional().or(z.literal('')).nullable(),
+    });
+
+    const parsed = bodySchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({
+        error: parsed.error.issues[0]?.message || 'Invalid profile details',
+      });
+    }
+
+    const d = parsed.data;
+    const { data: updated, error } = await supabase
+      .from('users')
+      .update({
+        name: d.name,
+        business_name: d.business_name ? d.business_name : null,
+        phone: d.phone ? d.phone : null,
+        gstin: d.gstin ? d.gstin : null,
+        state: d.state ? d.state : null,
+        address: d.address ? d.address : null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', request.user.id)
+      .select('id, name, business_name, email, phone, gstin, state, address')
+      .single();
+
+    if (error || !updated) {
+      return reply.status(500).send({ error: error?.message || 'Failed to update profile' });
+    }
+    return reply.send({ success: true, client: updated });
   });
 
   app.get('/api/due-dates', { preHandler: authenticate }, async () => {

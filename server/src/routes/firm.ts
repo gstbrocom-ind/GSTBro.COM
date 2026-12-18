@@ -690,6 +690,24 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
       const firmId = request.user.firm_id!;
       const isStaff = request.user.role === 'FIRM_STAFF' || request.user.firm_role === 'FIRM_STAFF';
 
+      // Auto-backfill any code-registered client whose firm_id wasn't linked during signup
+      try {
+        const allCodes = await getAllWelcomeCodes();
+        const redeemedUserIds = allCodes
+          .filter((c) => c.firm_id === firmId && c.used && c.used_by_user_id && c.target_role !== 'CA_FIRM')
+          .map((c) => c.used_by_user_id as string);
+        if (redeemedUserIds.length > 0) {
+          await supabase
+            .from('users')
+            .update({ firm_id: firmId, updated_at: new Date().toISOString() })
+            .in('id', redeemedUserIds)
+            .is('firm_id', null)
+            .eq('role', 'CLIENT');
+        }
+      } catch {
+        // Non-fatal backfill
+      }
+
       let query = supabase
         .from('users')
         .select(`
@@ -707,7 +725,45 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
         query = query.order('name', { ascending: true });
       }
 
-      const { data, error } = await query;
+      let { data, error } = await query;
+
+      // Schema-safe fallback if FK join or extended columns aren't in schema cache
+      if (error && /column|relationship|schema cache/i.test(error.message)) {
+        let fallbackQuery = supabase
+          .from('users')
+          .select('id, name, email, phone, business_name, gstin, state, address, assigned_staff_id, created_at')
+          .eq('firm_id', firmId)
+          .eq('role', 'CLIENT');
+        if (isStaff) {
+          fallbackQuery = fallbackQuery.eq('assigned_staff_id', request.user.id);
+        } else {
+          fallbackQuery = fallbackQuery.order('name', { ascending: true });
+        }
+        const fb = await fallbackQuery;
+        data = fb.data as any;
+        error = fb.error;
+
+        if (!error && Array.isArray(data)) {
+          const staffIds = Array.from(new Set(data.map((c: any) => c.assigned_staff_id).filter(Boolean)));
+          let staffMap = new Map<string, { id: string; name: string; email: string }>();
+          if (staffIds.length > 0) {
+            const { data: staffRows } = await supabase
+              .from('users')
+              .select('id, name, email')
+              .in('id', staffIds);
+            for (const s of staffRows || []) {
+              staffMap.set(s.id, s);
+            }
+          }
+          data = data.map((c: any) => ({
+            ...c,
+            filing_stage: c.filing_stage || 'DATA_COLLECTION',
+            team_group: c.team_group || 'General',
+            assigned_staff: c.assigned_staff_id ? staffMap.get(c.assigned_staff_id) || null : null,
+          }));
+        }
+      }
+
       if (error) {
         return reply.status(500).send({ error: error.message });
       }
@@ -2478,15 +2534,31 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
       const firmId = request.user.firm_id!;
       const { id } = request.params as { id: string };
 
-      // Ensure code belongs to caller's firm (works with both column and note metadata)
+      // Ensure code belongs to caller's firm (by firm_id or creator membership in this firm)
       const allCodes = await getAllWelcomeCodes();
-      const code = allCodes.find((c) => c.id === id);
+      const code = allCodes.find((c) => c.id === id || c.code === id);
 
-      if (!code || code.firm_id !== firmId) {
+      if (!code) {
+        return reply.status(404).send({ error: 'Invite code not found' });
+      }
+
+      let belongsToFirm = code.firm_id === firmId;
+      if (!belongsToFirm && code.created_by) {
+        const { data: creator } = await supabase
+          .from('users')
+          .select('firm_id')
+          .eq('id', code.created_by)
+          .maybeSingle();
+        if (creator?.firm_id === firmId) {
+          belongsToFirm = true;
+        }
+      }
+
+      if (!belongsToFirm) {
         return reply.status(404).send({ error: 'Invite code not found in your firm' });
       }
 
-      await revokeWelcomeCode(id);
+      await revokeWelcomeCode(code.id);
       return reply.send({ success: true, message: 'Client invite code revoked successfully' });
     });
 
