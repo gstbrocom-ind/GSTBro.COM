@@ -1730,7 +1730,12 @@ export function FirmPortal() {
     try {
       const res = await apiFetch<{ success: boolean; count: number; message: string }>('/api/firm/welcome-codes/generate', {
         method: 'POST',
-        body: JSON.stringify(firmCodeForm),
+        body: JSON.stringify({
+          count: Number(firmCodeForm.count) || 1,
+          ...(firmCodeForm.customCode.trim() ? { customCode: firmCodeForm.customCode.trim().toUpperCase() } : {}),
+          ...(firmCodeForm.note.trim() ? { note: firmCodeForm.note.trim() } : {}),
+          expiresInDays: firmCodeForm.expiresInDays,
+        }),
       });
       if (res.success) {
         showNotification(res.message || `Generated ${res.count} client invite code(s)!`);

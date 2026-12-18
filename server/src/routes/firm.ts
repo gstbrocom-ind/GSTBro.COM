@@ -2531,20 +2531,27 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
       const firmId = request.user.firm_id!;
       const user = request.user;
 
-      const body = z
+      const bodySchema = z
         .object({
-          count: z.number().int().min(1).max(50).optional().default(1),
-          length: z.number().int().min(5).max(10).optional().default(6),
+          count: z.coerce.number().int().min(1).max(50).optional().default(1),
+          length: z.coerce.number().int().min(5).max(10).optional().default(6),
           charset: z
             .enum(['UPPERCASE_ONLY', 'ALPHANUMERIC', 'NUMBERS_ONLY', 'SPECIAL_CHARS', 'CUSTOM'])
             .optional()
             .default('UPPERCASE_ONLY'),
-          customCode: z.string().trim().min(4).max(16).optional(),
-          note: z.string().trim().max(250).optional(),
-          expiresInDays: z.number().int().min(1).max(365).nullable().optional(),
+          customCode: z.string().trim().min(4, 'Custom code must be at least 4 characters').max(16).optional().or(z.literal('')).nullable(),
+          note: z.string().trim().max(250).optional().or(z.literal('')).nullable(),
+          expiresInDays: z.coerce.number().int().min(1).max(365).nullable().optional(),
         })
-        .strict()
-        .parse(request.body);
+        .strict();
+
+      const parsed = bodySchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.status(400).send({
+          error: parsed.error.issues[0]?.message || 'Invalid welcome code options',
+        });
+      }
+      const body = parsed.data;
 
       // Fetch firm name for invite branding
       const { data: firm } = await supabase
@@ -2558,11 +2565,11 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
           count: body.count,
           length: body.length,
           charset: body.charset,
-          customCode: body.customCode,
+          customCode: body.customCode || undefined,
           targetRole: 'CLIENT',
           firmId,
           firmName: firm?.name,
-          note: body.note,
+          note: body.note || undefined,
           expiresInDays: body.expiresInDays,
         });
 
