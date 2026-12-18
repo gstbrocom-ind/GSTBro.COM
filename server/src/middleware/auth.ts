@@ -149,9 +149,7 @@ export function requireFirm() {
     if (!request.user.firm_id) {
       const canAutoProvision =
         request.user.role === 'FIRM_OWNER' ||
-        request.user.firm_role === 'FIRM_OWNER' ||
-        request.user.role === 'ADMIN' ||
-        request.user.role === 'SUPER_ADMIN';
+        request.user.firm_role === 'FIRM_OWNER';
 
       if (canAutoProvision) {
         try {
@@ -217,13 +215,11 @@ export function requireFirm() {
 
 export function requireFirmAdmin() {
   return async (request: FastifyRequest, reply: FastifyReply) => {
-    const isFirmAdmin = 
-      request.user?.role === 'FIRM_OWNER' || 
-      request.user?.role === 'FIRM_PARTNER' || 
-      request.user?.firm_role === 'FIRM_OWNER' || 
-      request.user?.firm_role === 'FIRM_PARTNER' || 
-      request.user?.role === 'ADMIN' ||
-      request.user?.role === 'SUPER_ADMIN';
+    const isFirmAdmin =
+      request.user?.role === 'FIRM_OWNER' ||
+      request.user?.role === 'FIRM_PARTNER' ||
+      request.user?.firm_role === 'FIRM_OWNER' ||
+      request.user?.firm_role === 'FIRM_PARTNER';
 
     if (!request.user || !isFirmAdmin) {
       return reply.status(403).send({ error: 'Forbidden: Firm Partner or Owner privileges required.' });

@@ -725,11 +725,8 @@ export async function invoiceRoutes(app: FastifyInstance) {
     let query = supabase
       .from('invoices')
       .select('*, users(business_name, email, name)', { count: 'exact' })
+      .eq('vendor_id', user.id)
       .order('created_at', { ascending: false });
-
-    if (request.query.vendorId) {
-      query = query.eq('vendor_id', request.query.vendorId);
-    }
 
     if (request.query.status && request.query.status !== 'ALL') {
       query = query.eq('status', request.query.status);
@@ -768,15 +765,16 @@ export async function invoiceRoutes(app: FastifyInstance) {
       { count: activeInvoices },
       { count: cancelledInvoices },
     ] = await Promise.all([
-      supabase.from('invoices').select('id', { count: 'exact', head: true }),
-      supabase.from('invoices').select('id', { count: 'exact', head: true }).eq('status', 'ACTIVE'),
-      supabase.from('invoices').select('id', { count: 'exact', head: true }).eq('status', 'CANCELLED'),
+      supabase.from('invoices').select('id', { count: 'exact', head: true }).eq('vendor_id', user.id),
+      supabase.from('invoices').select('id', { count: 'exact', head: true }).eq('vendor_id', user.id).eq('status', 'ACTIVE'),
+      supabase.from('invoices').select('id', { count: 'exact', head: true }).eq('vendor_id', user.id).eq('status', 'CANCELLED'),
     ]);
 
     // Aggregate grand total sales
     const { data: salesData } = await supabase
       .from('invoices')
       .select('grand_total, taxable_total, cgst_total, sgst_total, igst_total')
+      .eq('vendor_id', user.id)
       .eq('status', 'ACTIVE');
 
     const totalSales = (salesData || []).reduce((acc, i) => acc + (Number(i.grand_total) || 0), 0);

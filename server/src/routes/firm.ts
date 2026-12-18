@@ -862,6 +862,7 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
           state: parsed.data.state || null,
           address: parsed.data.address || null,
           role: 'CLIENT',
+          firm_role: null,
           password_hash: defaultPasswordHash,
           email_verified: true,
           must_reset_password: parsed.data.must_reset_password ?? true,

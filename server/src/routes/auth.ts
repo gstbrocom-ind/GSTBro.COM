@@ -556,7 +556,7 @@ export async function authRoutes(app: FastifyInstance) {
       } else if (codeCheck.codeRecord?.firm_id) {
         await supabase
           .from('users')
-          .update({ firm_id: codeCheck.codeRecord.firm_id, updated_at: new Date().toISOString() })
+          .update({ firm_id: codeCheck.codeRecord.firm_id, firm_role: null, updated_at: new Date().toISOString() })
           .eq('id', createdUser.id);
         (createdUser as any).firm_id = codeCheck.codeRecord.firm_id;
       }
@@ -813,7 +813,7 @@ export async function authRoutes(app: FastifyInstance) {
         } else if (codeCheck.codeRecord?.firm_id) {
           await supabase
             .from('users')
-            .update({ firm_id: codeCheck.codeRecord.firm_id, updated_at: new Date().toISOString() })
+            .update({ firm_id: codeCheck.codeRecord.firm_id, firm_role: null, updated_at: new Date().toISOString() })
             .eq('id', resolvedUser.id);
           (resolvedUser as any).firm_id = codeCheck.codeRecord.firm_id;
         }

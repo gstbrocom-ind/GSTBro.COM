@@ -46,18 +46,13 @@ export async function canAccessClient(
 ): Promise<boolean> {
   if (!user || !user.id || !clientUserId) return false;
 
-  // 1. Any user can always access their own account/invoices (self-service & standalone tool usage)
+  // 1. Any user (including Super Admin) can always access their own account/invoices
   if (user.id === clientUserId) {
     return true;
   }
 
-  // 2. Super Admin & Platform Admin: Full tool and operational access
-  if (user.role === 'SUPER_ADMIN' || user.role === 'ADMIN') {
-    return true;
-  }
-
-  // 3. Client can only access their own account (already handled by rule 1)
-  if (user.role === 'CLIENT') {
+  // 2. Super Admin / Platform Admin & Client cannot access other users' or CA firms' invoices
+  if (user.role === 'SUPER_ADMIN' || user.role === 'ADMIN' || user.role === 'CLIENT') {
     return false;
   }
 
@@ -76,8 +71,13 @@ export async function canAccessClient(
     return false;
   }
 
-  // 6. CA Firm Partner / Owner: Full access to all clients of their own practice
-  if (user.role === 'FIRM_OWNER' || user.firm_role === 'FIRM_OWNER') {
+  // 6. CA Firm Owner / Partner: Full access to all clients of their own practice
+  if (
+    user.role === 'FIRM_OWNER' ||
+    user.role === 'FIRM_PARTNER' ||
+    user.firm_role === 'FIRM_OWNER' ||
+    user.firm_role === 'FIRM_PARTNER'
+  ) {
     return true;
   }
 
