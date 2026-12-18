@@ -7,6 +7,7 @@ import {
   type InvoiceCustomer,
 } from '../../../lib/invoiceApi';
 import { INDIAN_STATES } from '../../../constants/indianStates';
+import { inspectGstin } from '../../../lib/gstinHelper';
 
 // State code mapping
 const STATE_CODES: Record<string, string> = {
@@ -167,7 +168,46 @@ export function InvoiceCustomersPage({ vendorId }: { vendorId?: string }) {
       </div>
 
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
+        {/* Mobile Stacked Cards */}
+        <div className="md:hidden divide-y divide-slate-100">
+          {customers.map((c) => (
+            <div key={c.id} className="p-4 space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="font-bold text-slate-900 text-sm truncate">{c.name}</div>
+                  <div className="font-mono text-xs mt-0.5">
+                    {c.gstin ? (
+                      <span className="text-blue-700 font-bold">{c.gstin}</span>
+                    ) : (
+                      <span className="text-slate-400 italic">B2C (Unregistered)</span>
+                    )}
+                  </div>
+                </div>
+                <button
+                  onClick={() => openEditModal(c)}
+                  className="shrink-0 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold"
+                >
+                  Edit
+                </button>
+              </div>
+              <div className="text-xs text-slate-600 flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span>
+                  📍 <strong>{c.state}</strong> <span className="font-mono text-slate-400">({c.state_code})</span>
+                </span>
+                {(c.phone || c.email) && <span>📞 {c.phone || c.email}</span>}
+              </div>
+              {c.address && <p className="text-xs text-slate-500 line-clamp-2">{c.address}</p>}
+            </div>
+          ))}
+          {!customers.length && !loading && (
+            <div className="py-10 px-4 text-center text-xs text-slate-400">
+              No customers added yet. Click &ldquo;+ Add New Customer&rdquo; above to add one.
+            </div>
+          )}
+        </div>
+
+        {/* Desktop Table */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-xs text-left">
             <thead className="bg-slate-100/60 text-slate-600 font-semibold border-b border-slate-200 uppercase text-[11px]">
               <tr>
@@ -263,9 +303,37 @@ export function InvoiceCustomersPage({ vendorId }: { vendorId?: string }) {
                   maxLength={15}
                   placeholder="e.g. 27AABCA1234A1Z5"
                   value={gstin}
-                  onChange={(e) => setGstin(e.target.value.toUpperCase())}
+                  onChange={(e) => {
+                    const info = inspectGstin(e.target.value);
+                    setGstin(info.normalized);
+                    if (info.stateName) {
+                      setState(info.stateName);
+                    }
+                  }}
                   className="w-full border rounded-lg p-2 font-mono text-xs uppercase"
                 />
+                {(() => {
+                  const info = inspectGstin(gstin);
+                  if (!info.normalized) return null;
+                  if (info.error) {
+                    return <p className="text-[11px] text-amber-600 font-semibold mt-1">⚠ {info.error}</p>;
+                  }
+                  if (info.isValidChecksum && info.stateName) {
+                    return (
+                      <p className="text-[11px] text-emerald-700 font-semibold mt-1">
+                        ✓ Valid GSTIN · {info.stateName} ({info.stateCode})
+                      </p>
+                    );
+                  }
+                  if (info.stateName) {
+                    return (
+                      <p className="text-[11px] text-blue-600 font-medium mt-1">
+                        Detected state: {info.stateName} ({info.stateCode})
+                      </p>
+                    );
+                  }
+                  return null;
+                })()}
               </div>
 
               <div>
@@ -298,7 +366,8 @@ export function InvoiceCustomersPage({ vendorId }: { vendorId?: string }) {
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Phone Number</label>
                   <input
-                    type="text"
+                    type="tel"
+                    inputMode="tel"
                     placeholder="+91..."
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}

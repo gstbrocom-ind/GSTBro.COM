@@ -26,6 +26,8 @@ import { ContactPage, PricingPage, ResourcesPage, HowItWorksPage, PrivacyPage, T
 import { HsnSacSearchPage } from './pages/public/HsnSacSearchPage';
 import { PortalLoadingSkeleton } from './components/PortalLoadingSkeleton';
 import { ChunkErrorBoundary } from './components/ChunkErrorBoundary';
+import { QuickJumpModal } from './components/QuickJumpModal';
+import { InstallAppBanner } from './components/InstallAppBanner';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { SettingsProvider } from './context/SettingsContext';
 import { ContentProvider } from './context/ContentContext';
@@ -91,6 +93,8 @@ function AppShell() {
   return (
     <>
       <BrandIntroOverlay onIntroActiveChange={setIntroActive} />
+      <QuickJumpModal />
+      <InstallAppBanner />
       <CallbackBanner
         introActive={introActive}
         consentResolved={consentResolved}

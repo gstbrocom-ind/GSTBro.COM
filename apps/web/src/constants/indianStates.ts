@@ -80,3 +80,12 @@ export function getStateCodeByName(name: string): string {
   return STATE_TO_CODE[name] || '27';
 }
 
+const CODE_TO_STATE: Record<string, string> = Object.fromEntries(
+  Object.entries(STATE_TO_CODE).map(([stateName, code]) => [code, stateName])
+);
+
+export function getStateNameByCode(code: string): string | null {
+  const normalized = code.trim().padStart(2, '0');
+  return CODE_TO_STATE[normalized] || null;
+}
+

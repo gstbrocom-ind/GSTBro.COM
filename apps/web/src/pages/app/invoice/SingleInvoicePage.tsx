@@ -17,6 +17,7 @@ import {
   type InvoiceLineItem,
 } from '../../../lib/invoiceApi';
 import { INDIAN_STATES, getStateCodeByName } from '../../../constants/indianStates';
+import { inspectGstin } from '../../../lib/gstinHelper';
 import { InvoiceDocumentView } from '../../../components/invoice/InvoiceDocumentView';
 
 interface FormLineItem {
@@ -494,14 +495,39 @@ export function SingleInvoicePage({
                   placeholder="27AABCA1234A1Z5"
                   value={buyerGstin}
                   onChange={(e) => {
-                    const g = e.target.value.toUpperCase();
-                    setBuyerGstin(g);
-                    if (g.length >= 2) {
-                      setBuyerStateCode(g.substring(0, 2));
+                    const info = inspectGstin(e.target.value);
+                    setBuyerGstin(info.normalized);
+                    if (info.stateCode) {
+                      setBuyerStateCode(info.stateCode);
+                    }
+                    if (info.stateName) {
+                      setBuyerState(info.stateName);
                     }
                   }}
                   className="w-full border rounded-lg p-2 font-mono text-xs uppercase bg-white"
                 />
+                {(() => {
+                  const info = inspectGstin(buyerGstin);
+                  if (!info.normalized) return null;
+                  if (info.error) {
+                    return <p className="text-[11px] text-amber-600 font-semibold mt-1">⚠ {info.error}</p>;
+                  }
+                  if (info.isValidChecksum && info.stateName) {
+                    return (
+                      <p className="text-[11px] text-emerald-700 font-semibold mt-1">
+                        ✓ Valid GSTIN · {info.stateName} ({info.stateCode})
+                      </p>
+                    );
+                  }
+                  if (info.stateName) {
+                    return (
+                      <p className="text-[11px] text-blue-600 font-medium mt-1">
+                        Detected state: {info.stateName} ({info.stateCode})
+                      </p>
+                    );
+                  }
+                  return null;
+                })()}
               </div>
 
               <div>

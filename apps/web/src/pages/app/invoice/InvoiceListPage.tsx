@@ -309,6 +309,22 @@ export function InvoiceListPage({
                   >
                     WhatsApp
                   </a>
+                  {typeof navigator !== 'undefined' && typeof navigator.share === 'function' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator
+                          .share({
+                            title: `Invoice ${inv.invoice_number}`,
+                            text: `Tax Invoice ${inv.invoice_number} (${inv.invoice_date}) for ${inv.buyer_name} — ₹${Number(inv.grand_total).toLocaleString('en-IN')}`,
+                          })
+                          .catch(() => {});
+                      }}
+                      className="py-2 px-3 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold rounded-xl cursor-pointer"
+                    >
+                      Share
+                    </button>
+                  )}
                   {inv.status === 'ACTIVE' && (
                     <>
                       <button
