@@ -278,7 +278,9 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
     // 3. Get Firm Tasks (Filtered by status, client, or assigned staff)
     firmScope.get('/api/firm/tasks', async (request, reply) => {
       const firmId = request.user.firm_id!;
-      const isStaff = request.user.role === 'FIRM_STAFF' || request.user.firm_role === 'FIRM_STAFF';
+      const isStaff =
+        request.user.role === 'FIRM_STAFF' &&
+        !['FIRM_OWNER', 'FIRM_PARTNER', 'FIRM_MANAGER'].includes(request.user.firm_role || '');
       const query = request.query as {
         status?: string;
         assigned_to?: string;
@@ -688,7 +690,9 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
     // 12. List Firm Clients with filing stage and assigned staff
     firmScope.get('/api/firm/clients', async (request, reply) => {
       const firmId = request.user.firm_id!;
-      const isStaff = request.user.role === 'FIRM_STAFF' || request.user.firm_role === 'FIRM_STAFF';
+      const isStaff =
+        request.user.role === 'FIRM_STAFF' &&
+        !['FIRM_OWNER', 'FIRM_PARTNER', 'FIRM_MANAGER'].includes(request.user.firm_role || '');
 
       // Auto-backfill any code-registered client whose firm_id wasn't linked during signup
       try {
@@ -980,7 +984,9 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
     // 15. Get Team Members with assigned client count
     firmScope.get('/api/firm/team', async (request, reply) => {
       const firmId = request.user.firm_id!;
-      const isStaff = request.user.role === 'FIRM_STAFF' || request.user.firm_role === 'FIRM_STAFF';
+      const isStaff =
+        request.user.role === 'FIRM_STAFF' &&
+        !['FIRM_OWNER', 'FIRM_PARTNER', 'FIRM_MANAGER'].includes(request.user.firm_role || '');
 
       let teamQuery = supabase
         .from('users')
@@ -2069,7 +2075,9 @@ export const firmRoutes: FastifyPluginAsync = async (app) => {
     // List milestones (with upcoming celebrations filter)
     firmScope.get('/api/firm/milestones', async (request, reply) => {
       const firmId = request.user.firm_id!;
-      const isStaff = request.user.role === 'FIRM_STAFF' || request.user.firm_role === 'FIRM_STAFF';
+      const isStaff =
+        request.user.role === 'FIRM_STAFF' &&
+        !['FIRM_OWNER', 'FIRM_PARTNER', 'FIRM_MANAGER'].includes(request.user.firm_role || '');
       const { clientId } = request.query as { clientId?: string };
 
       let query = supabase
