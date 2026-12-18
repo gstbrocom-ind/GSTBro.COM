@@ -1294,6 +1294,24 @@ export function TeamPortal() {
           </div>
         </div>
 
+        {/* Mobile Quick Client Switcher */}
+        <div className={`md:hidden p-3 rounded-2xl border mb-3 ${dark ? 'bg-slate-900/80 border-slate-800' : 'bg-white border-slate-200 shadow-xs'}`}>
+          <label className={`block text-[10px] font-bold uppercase tracking-wider mb-1 ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
+            Active Client Workspace
+          </label>
+          <select
+            value={selectedId}
+            onChange={(e) => handleClientSelect(e.target.value)}
+            className={`w-full text-xs font-semibold border rounded-xl px-3 py-2 focus:outline-none transition ${dark ? 'bg-slate-950 border-slate-700 text-slate-100 focus:border-blue-400' : 'bg-slate-50 border-slate-300 text-slate-900 focus:border-blue-500'}`}
+          >
+            {clients.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.business_name || c.name} {c.gstin ? `(${c.gstin})` : ''}
+              </option>
+            ))}
+          </select>
+        </div>
+
         {/* Tab Navigation */}
         <div className={`flex border-b overflow-x-auto gap-1 scrollbar-none py-1 ${dark ? 'border-slate-800' : 'border-slate-200'}`}>
           {[
@@ -1448,7 +1466,46 @@ export function TeamPortal() {
                   </button>
                 </div>
 
-                <div className="overflow-x-auto">
+                {/* Mobile Recent Returns Cards */}
+                <div className="md:hidden space-y-2.5">
+                  {gstData.slice(0, 5).map((r) => {
+                    const t = Number(r.sales?.taxableSales || r.sales?.total || 0);
+                    const o = Number(r.sales?.outputTax || r.sales?.gstAmount || 0);
+                    const c = Number(r.itc?.totalItc || r.itc?.total || 0);
+                    return (
+                      <div key={r.period} className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-slate-900 text-xs">{r.period}</span>
+                          <div className="flex items-center gap-1.5">
+                            <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">GSTR-1</span>
+                            <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-800 text-[10px] font-bold">GSTR-3B</span>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 text-center font-mono text-xs">
+                          <div className="bg-white p-1.5 rounded-lg border border-slate-200/70">
+                            <span className="block font-sans text-[10px] text-slate-500">Turnover</span>
+                            <strong>₹{t.toLocaleString('en-IN')}</strong>
+                          </div>
+                          <div className="bg-white p-1.5 rounded-lg border border-slate-200/70">
+                            <span className="block font-sans text-[10px] text-slate-500">Tax</span>
+                            <strong className="text-amber-600">₹{o.toLocaleString('en-IN')}</strong>
+                          </div>
+                          <div className="bg-white p-1.5 rounded-lg border border-slate-200/70">
+                            <span className="block font-sans text-[10px] text-slate-500">ITC</span>
+                            <strong className="text-emerald-600">₹{c.toLocaleString('en-IN')}</strong>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {!gstData.length && (
+                    <div className="py-6 text-center text-xs text-slate-400">
+                      No GST records filed yet. Use &ldquo;Convert Return&rdquo; above to process GSTR PDF/JSON exports.
+                    </div>
+                  )}
+                </div>
+
+                <div className="hidden md:block overflow-x-auto">
                   <table className="w-full text-xs text-left">
                     <thead className="bg-slate-50 text-slate-500 uppercase font-semibold text-[10px]">
                       <tr>
@@ -1887,7 +1944,44 @@ export function TeamPortal() {
                 </div>
               </div>
 
-              <div className="overflow-x-auto">
+              {/* Mobile ITC Ledger Cards */}
+              <div className="md:hidden divide-y divide-slate-100">
+                {itcLedger.map((row) => (
+                  <div key={row.period} className="p-4 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-slate-900 text-sm">{row.period}</span>
+                      <span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 text-[11px] font-mono font-bold">
+                        Cash: ₹{row.netCashPayable.toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-xs font-mono">
+                      <div className="p-2 rounded-xl bg-slate-50 border border-slate-200/70">
+                        <span className="block font-sans text-[10px] text-slate-500">Opening ITC</span>
+                        <strong>₹{row.openingItc.total.toLocaleString('en-IN')}</strong>
+                      </div>
+                      <div className="p-2 rounded-xl bg-slate-50 border border-slate-200/70">
+                        <span className="block font-sans text-[10px] text-slate-500">+ ITC from 3B</span>
+                        <strong className="text-emerald-700">+₹{row.inwardItc.total.toLocaleString('en-IN')}</strong>
+                      </div>
+                      <div className="p-2 rounded-xl bg-slate-50 border border-slate-200/70">
+                        <span className="block font-sans text-[10px] text-slate-500">– GST on Sales</span>
+                        <strong className="text-amber-600">-₹{row.outputTaxLiability.toLocaleString('en-IN')}</strong>
+                      </div>
+                      <div className="p-2 rounded-xl bg-emerald-50/70 border border-emerald-200/70">
+                        <span className="block font-sans text-[10px] text-emerald-700">Closing ITC</span>
+                        <strong className="text-emerald-700">₹{row.closingItc.total.toLocaleString('en-IN')}</strong>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+                {!itcLedger.length && (
+                  <div className="py-8 px-4 text-center text-xs text-slate-400">
+                    No ITC records found. Click &ldquo;Set / Edit Opening Balance&rdquo; above to enter the start of year ITC.
+                  </div>
+                )}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-xs text-left">
                   <thead className="bg-slate-50 text-slate-600 uppercase font-semibold text-[10px] border-b border-slate-200">
                     <tr>
@@ -2227,7 +2321,43 @@ export function TeamPortal() {
               )}
             </div>
 
-            <div className="overflow-x-auto">
+            {/* Mobile Document Vault Cards */}
+            <div className="md:hidden divide-y divide-slate-100">
+              {documents.map((doc) => (
+                <div key={doc.id} className="py-3 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-slate-900 text-xs truncate">{doc.file_name}</div>
+                    <div className="flex items-center gap-2 mt-1">
+                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold">
+                        {doc.category}
+                      </span>
+                      <span className="text-[11px] text-slate-500">
+                        {new Date(doc.uploaded_at).toLocaleDateString([], {
+                          year: 'numeric',
+                          month: 'short',
+                          day: 'numeric',
+                        })}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => {
+                      window.open(`/api/documents/${doc.id}/download`, '_blank');
+                    }}
+                    className="shrink-0 px-3 py-1.5 rounded-xl bg-blue-50 text-blue-700 text-xs font-bold"
+                  >
+                    Download ↓
+                  </button>
+                </div>
+              ))}
+              {!documents.length && (
+                <div className="py-8 text-center text-xs text-slate-400">
+                  No documents uploaded for this client yet.
+                </div>
+              )}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-xs text-left">
                 <thead className="bg-slate-50 text-slate-500 uppercase font-semibold text-[10px]">
                   <tr>

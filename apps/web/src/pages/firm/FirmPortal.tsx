@@ -3027,7 +3027,125 @@ export function FirmPortal() {
               )}
             </div>
 
-            <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-950">
+            {/* Mobile Client Roster Cards */}
+            <div className="md:hidden space-y-3">
+              {clients.map((client) => (
+                <div key={client.id} className="p-4 rounded-2xl border border-slate-800 bg-slate-950 space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-bold text-white text-sm truncate">{client.business_name || client.name}</div>
+                      <div className="text-xs text-slate-400 truncate">{client.name}</div>
+                      {client.gstin && (
+                        <div className="font-mono text-[11px] text-blue-400 mt-0.5">{client.gstin}</div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="text-xs text-slate-400 space-y-0.5">
+                    <div className="truncate">{client.email}</div>
+                    {client.phone && <div className="font-mono">{client.phone}</div>}
+                  </div>
+
+                  <div className="grid grid-cols-1 xs:grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[10px] uppercase font-semibold text-slate-500 mb-1">Filing Stage</label>
+                      <select
+                        value={client.filing_stage || 'DATA_COLLECTION'}
+                        onChange={(e) => handleUpdateClientStage(client.id, e.target.value as any)}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-slate-200"
+                      >
+                        <option value="DATA_COLLECTION">Data Collection</option>
+                        <option value="RECON_IN_PROGRESS">ITC Recon</option>
+                        <option value="CA_REVIEW">CA Review</option>
+                        <option value="FILED">Filed (ARN)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[10px] uppercase font-semibold text-slate-500 mb-1">Assigned Article</label>
+                      <select
+                        value={client.assigned_staff_id || ''}
+                        disabled={!hasPermission('allocate_clients')}
+                        onChange={(e) => handleAssignStaff(client.id, e.target.value)}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-slate-200 disabled:opacity-50"
+                      >
+                        <option value="">Unassigned</option>
+                        {team.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/team?clientId=${client.id}`)}
+                      className="flex-1 min-w-[95px] py-2 px-2.5 bg-indigo-600/20 hover:bg-indigo-600/35 text-indigo-300 rounded-xl text-xs font-bold border border-indigo-500/30 flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <span>📊</span>
+                      <span>GST Data</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedInvoiceClientId(client.id);
+                        setActiveTab('invoices');
+                      }}
+                      className="flex-1 min-w-[95px] py-2 px-2.5 bg-slate-800 hover:bg-slate-700 text-amber-400 rounded-xl text-xs font-bold border border-slate-700 flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <span>🧾</span>
+                      <span>Invoices</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedChatClientId(client.id);
+                        setActiveTab('messages');
+                      }}
+                      className="py-2 px-3 bg-slate-800 hover:bg-slate-700 text-blue-400 rounded-xl text-xs font-bold border border-slate-700 flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <span>💬</span>
+                      <span>Chat</span>
+                    </button>
+                    {!isStaff && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleResetUserPassword(
+                              client.id,
+                              client.business_name || client.name,
+                              'Client Portal',
+                              client.phone
+                            )
+                          }
+                          className="py-2 px-3 bg-slate-800 hover:bg-slate-700 text-emerald-300 rounded-xl text-xs font-bold border border-slate-700 flex items-center justify-center gap-1 cursor-pointer"
+                        >
+                          <span>🔑</span>
+                          <span>Reset</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteClient(client.id, client.business_name || client.name)}
+                          className="py-2 px-3 bg-rose-950/60 hover:bg-rose-900 text-rose-300 rounded-xl text-xs font-bold border border-rose-800/60 flex items-center justify-center gap-1 cursor-pointer"
+                        >
+                          <span>🗑️</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              ))}
+              {clients.length === 0 && (
+                <div className="p-8 text-center text-xs text-slate-500 rounded-2xl border border-slate-800 bg-slate-950">
+                  No clients found.
+                </div>
+              )}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto rounded-2xl border border-slate-800 bg-slate-950">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-900 border-b border-slate-800 text-slate-400 font-semibold uppercase text-[10px]">
                   <tr>
@@ -3236,8 +3354,85 @@ export function FirmPortal() {
               </div>
             </div>
 
-            {/* Milestones Directory Table */}
-            <div className="p-5 rounded-2xl bg-slate-950 border border-slate-800 shadow overflow-hidden">
+            {/* Milestones Directory: Mobile Cards + Desktop Table */}
+            <div className="md:hidden space-y-3">
+              {milestones.map((m) => {
+                const isGreeted = m.last_greeted_year === new Date().getFullYear();
+                return (
+                  <div key={m.id} className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-bold text-white text-sm truncate">{m.client?.business_name || m.client?.name || 'Client'}</div>
+                        <div className="text-xs font-semibold text-slate-300 mt-0.5">{m.title}</div>
+                        <div className="flex flex-wrap items-center gap-2 mt-1">
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 font-mono">
+                            {m.milestone_type}
+                          </span>
+                          <span className="font-mono font-bold text-xs text-amber-300">
+                            {new Date(m.milestone_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
+                          </span>
+                        </div>
+                      </div>
+                      {isGreeted ? (
+                        <span className="shrink-0 px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">
+                          ✓ Greeted
+                        </span>
+                      ) : (
+                        <span className="shrink-0 px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 text-[10px] font-bold">
+                          Pending
+                        </span>
+                      )}
+                    </div>
+                    {(m.contact_person || m.contact_phone) && (
+                      <div className="text-xs text-slate-400">
+                        {m.contact_person || '—'} {m.contact_phone ? `· ${m.contact_phone}` : ''}
+                      </div>
+                    )}
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setGreetingMilestone(m);
+                          setShowGreetingModal(true);
+                        }}
+                        className="flex-1 py-2 px-3 bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 rounded-xl text-xs font-bold border border-purple-500/30 cursor-pointer"
+                      >
+                        💌 Wish
+                      </button>
+                      {m.contact_phone && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const text = encodeURIComponent(
+                              `Dear ${m.contact_person || m.client?.name || 'Valued Client'},\nHeartiest congratulations on your ${m.title}! Wishing you immense success, health, and prosperity.\nWarm Regards,\n${firm?.name || 'Your Chartered Accountants'}`
+                            );
+                            window.open(`https://wa.me/${(m.contact_phone || '').replace(/\D/g, '')}?text=${text}`, '_blank');
+                            handleRecordMilestoneGreet(m);
+                          }}
+                          className="flex-1 py-2 px-3 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 rounded-xl text-xs font-bold border border-emerald-500/30 cursor-pointer"
+                        >
+                          🟢 WhatsApp
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteMilestone(m.id)}
+                        className="py-2 px-3 bg-slate-800 hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 rounded-xl text-xs font-bold cursor-pointer"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+              {milestones.length === 0 && (
+                <div className="p-8 text-center text-xs text-slate-500 rounded-2xl bg-slate-950 border border-slate-800">
+                  No client milestone dates added yet. Click &ldquo;+ Add Client Milestone&rdquo; above.
+                </div>
+              )}
+            </div>
+
+            <div className="hidden md:block p-5 rounded-2xl bg-slate-950 border border-slate-800 shadow overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-slate-800 text-slate-400 font-bold uppercase text-[10px]">
@@ -4145,7 +4340,63 @@ export function FirmPortal() {
               </div>
             </div>
 
-            <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-950">
+            {/* Mobile Deadlines Cards */}
+            <div className="md:hidden space-y-3">
+              {dueDates.map((item) => (
+                <div key={item.id} className="p-4 rounded-2xl border border-slate-800 bg-slate-950 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-bold text-white text-sm">{item.title}</div>
+                      <div className="text-xs text-slate-400 mt-0.5">{item.category}</div>
+                    </div>
+                    {item.is_overridden ? (
+                      <span className="shrink-0 text-[10px] font-black uppercase px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                        Overridden
+                      </span>
+                    ) : (
+                      <span className="shrink-0 text-[10px] font-semibold text-slate-400">Default</span>
+                    )}
+                  </div>
+                  <div className="text-xs font-black text-rose-400">
+                    Due:{' '}
+                    {new Date(item.due_date).toLocaleDateString('en-IN', {
+                      day: 'numeric',
+                      month: 'long',
+                      year: 'numeric',
+                    })}
+                  </div>
+                  {item.is_overridden && item.override_reason && (
+                    <p className="text-[11px] text-amber-400 italic">{item.override_reason}</p>
+                  )}
+                  {!isStaff && (
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        onClick={() => {
+                          setShowOverrideDateModal(item);
+                          setOverrideForm({
+                            custom_due_date: item.due_date.substring(0, 10),
+                            reason: item.override_reason || '',
+                          });
+                        }}
+                        className="flex-1 py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold cursor-pointer"
+                      >
+                        Override Date
+                      </button>
+                      {item.is_overridden && (
+                        <button
+                          onClick={() => handleResetDueDate(item)}
+                          className="py-2 px-3 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-400 text-xs font-semibold cursor-pointer"
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto rounded-2xl border border-slate-800 bg-slate-950">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-900 border-b border-slate-800 text-slate-400 font-semibold uppercase text-[10px]">
                   <tr>
@@ -4871,7 +5122,70 @@ export function FirmPortal() {
                 </div>
               )}
 
-              <div className="overflow-x-auto rounded-xl border border-slate-800">
+              {/* Mobile Role Permissions Cards */}
+              <div className="md:hidden space-y-3">
+                {[
+                  { key: 'change_due_dates', label: 'Override & Change Due Dates', desc: 'Can extend statutory dates and set office deadlines' },
+                  { key: 'client_access_all', label: 'View All Firm Clients', desc: 'Access all practice clients vs strictly assigned clients' },
+                  { key: 'allocate_clients', label: 'Allocate & Reassign Clients', desc: 'Can transfer client portfolios between staff' },
+                  { key: 'manage_tasks', label: 'Create & Manage Tasks for Others', desc: 'Can delegate and delete tasks for other team members' },
+                  { key: 'view_pending_dashboard', label: 'Pending Tasks Workload Dashboard', desc: 'Access to firm-wide pending task bottleneck metrics' },
+                  { key: 'approve_returns', label: 'Final Return Sign-Off (5-Point)', desc: 'Can approve and sign off computations before portal filing' },
+                  { key: 'view_invoicing_fees', label: 'Practice Invoicing & Client Fees', desc: 'Can view client fee ledgers and GST Bro subscription charges' },
+                  { key: 'byod_drive_setup', label: 'Google Drive & Storage Sync', desc: 'Can configure practice Google Drive folder integration' },
+                  { key: 'client_messaging', label: 'External Client Messaging', desc: 'Can send messages directly to client accounts' },
+                  { key: 'internal_notes', label: 'Internal Team Notes', desc: 'Can post internal review notes on client threads' },
+                ].map((perm) => (
+                  <div key={perm.key} className="p-3.5 rounded-xl border border-slate-800 bg-slate-900/50 space-y-2.5">
+                    <div>
+                      <div className="font-bold text-white text-xs">{perm.label}</div>
+                      <div className="text-[11px] text-slate-400 mt-0.5">{perm.desc}</div>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 pt-1 text-[11px] border-t border-slate-800/80">
+                      <div className="text-center">
+                        <span className="block text-slate-400 mb-1">Partner</span>
+                        <span className="text-emerald-400 font-bold">✓ Always</span>
+                      </div>
+                      <label className="flex flex-col items-center gap-1 cursor-pointer">
+                        <span className="text-slate-400">Manager</span>
+                        <input
+                          type="checkbox"
+                          checked={rolePermissions.FIRM_MANAGER?.[perm.key] ?? true}
+                          onChange={(e) =>
+                            setRolePermissions({
+                              ...rolePermissions,
+                              FIRM_MANAGER: {
+                                ...(rolePermissions.FIRM_MANAGER || {}),
+                                [perm.key]: e.target.checked,
+                              },
+                            })
+                          }
+                          className="w-4 h-4 rounded text-blue-600 bg-slate-800 border-slate-700"
+                        />
+                      </label>
+                      <label className="flex flex-col items-center gap-1 cursor-pointer">
+                        <span className="text-slate-400">Article</span>
+                        <input
+                          type="checkbox"
+                          checked={rolePermissions.FIRM_STAFF?.[perm.key] ?? false}
+                          onChange={(e) =>
+                            setRolePermissions({
+                              ...rolePermissions,
+                              FIRM_STAFF: {
+                                ...(rolePermissions.FIRM_STAFF || {}),
+                                [perm.key]: e.target.checked,
+                              },
+                            })
+                          }
+                          className="w-4 h-4 rounded text-blue-600 bg-slate-800 border-slate-700"
+                        />
+                      </label>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-800">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-900 border-b border-slate-800 text-slate-400 uppercase text-[10px]">
                     <tr>
