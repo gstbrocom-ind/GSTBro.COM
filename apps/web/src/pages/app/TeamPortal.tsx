@@ -312,7 +312,8 @@ export function TeamPortal() {
 
     try {
       const payload = JSON.parse(atob(token.split('.')[1]));
-      if (payload.role !== 'TEAM' && payload.role !== 'ADMIN') {
+      const allowedTeamRoles = ['TEAM', 'ADMIN', 'SUPER_ADMIN', 'FIRM_OWNER', 'FIRM_PARTNER', 'FIRM_STAFF'];
+      if (!allowedTeamRoles.includes(payload.role)) {
         clearToken();
         navigate('/login');
         return;
